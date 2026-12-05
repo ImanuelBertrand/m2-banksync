@@ -61,7 +61,10 @@
             "updated_at": true,
             "status": true,
             "ignore_reason": true,
-            "ignored_by": true
+            "ignored_by": true,
+            "booked_via": true,
+            "booked_by": true,
+            "selected_confidence": true
         },
         "index": {
             "BANKSYNC_TRANSACTION_HASH": true,

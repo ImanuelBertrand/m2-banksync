@@ -10,12 +10,15 @@ use Ibertrand\BankSync\Helper\Config;
 use Ibertrand\BankSync\Logger\Logger;
 use Ibertrand\BankSync\Model\ResourceModel\TempTransaction\Collection as TempTransactionCollection;
 use Ibertrand\BankSync\Model\ResourceModel\TempTransaction\CollectionFactory;
+use Ibertrand\BankSync\Model\Transaction;
 use Ibertrand\BankSync\Service\Booker;
 use Ibertrand\BankSync\Service\Matcher;
 use Magento\Backend\App\Action\Context;
+use Magento\Backend\Model\Auth\Session;
 use Magento\Framework\App\RequestInterface;
 use Magento\Framework\Controller\Result\Redirect;
 use Magento\Framework\Controller\ResultFactory;
+use Magento\Framework\DataObject;
 use Magento\Framework\Message\ManagerInterface;
 use Magento\Ui\Component\MassAction\Filter;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
@@ -24,8 +27,8 @@ use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Which threshold each booking button passes to Booker::autoBook(). A null threshold means the
- * acceptance threshold; 0 means any match.
+ * Which threshold, route and admin user each booking button passes to Booker::autoBook(). A null
+ * threshold means the acceptance threshold; 0 means any match.
  */
 #[AllowMockObjectsWithoutExpectations]
 class AutoBookTest extends TestCase
@@ -34,6 +37,10 @@ class AutoBookTest extends TestCase
     private Filter&MockObject $filter;
     private Context&MockObject $context;
     private CollectionFactory&MockObject $collectionFactory;
+    private Session&MockObject $authSession;
+
+    /** Admin user id of the logged-in user, or null for no user. */
+    private ?string $adminUserId = '3';
 
     protected function setUp(): void
     {
@@ -51,6 +58,14 @@ class AutoBookTest extends TestCase
         $this->context = $this->createMock(Context::class);
         $this->context->method('getResultFactory')->willReturn($resultFactory);
         $this->context->method('getMessageManager')->willReturn($this->createStub(ManagerInterface::class));
+
+        // getUser() is a magic method of the session.
+        $this->authSession = $this->createMock(Session::class);
+        $this->authSession->method('__call')->willReturnCallback(
+            fn(string $method): ?DataObject => $method === 'getUser' && $this->adminUserId !== null
+                ? new DataObject(['id' => $this->adminUserId])
+                : null,
+        );
     }
 
     /**
@@ -70,6 +85,7 @@ class AutoBookTest extends TestCase
             $this->booker,
             $this->createStub(Logger::class),
             $this->createStub(Config::class),
+            $this->authSession,
         );
     }
 
@@ -77,7 +93,13 @@ class AutoBookTest extends TestCase
     {
         // The regression: this passed 0, booking every line with a single match of any confidence.
         // identicalTo() because with() compares loosely, and null == 0.
-        $this->booker->expects($this->once())->method('autoBook')->with($this->identicalTo(null), $this->identicalTo(null))
+        $this->booker->expects($this->once())->method('autoBook')
+            ->with(
+                $this->identicalTo(null),
+                $this->identicalTo(null),
+                $this->identicalTo(Transaction::BOOKED_VIA_GREEN_LINES),
+                $this->identicalTo(3),
+            )
             ->willReturn(['success' => [], 'error' => []]);
 
         $this->createController(AutoBook::class)->execute();
@@ -85,7 +107,13 @@ class AutoBookTest extends TestCase
 
     public function testBookingOneRowSkipsTheThreshold(): void
     {
-        $this->booker->expects($this->once())->method('autoBook')->with($this->identicalTo(['42']), $this->identicalTo(0))
+        $this->booker->expects($this->once())->method('autoBook')
+            ->with(
+                $this->identicalTo(['42']),
+                $this->identicalTo(0),
+                $this->identicalTo(Transaction::BOOKED_VIA_ROW),
+                $this->identicalTo(3),
+            )
             ->willReturn(['success' => ['42'], 'error' => []]);
 
         $this->createController(AutoBook::class, '42')->execute();
@@ -106,9 +134,25 @@ class AutoBookTest extends TestCase
         $collection->method('getAllIds')->willReturn($selectedIds);
         $this->filter->method('getCollection')->willReturn($collection);
 
-        $this->booker->expects($this->once())->method('autoBook')->with($this->identicalTo($selectedIds), $this->identicalTo($expectedThreshold))
+        $this->booker->expects($this->once())->method('autoBook')
+            ->with(
+                $this->identicalTo($selectedIds),
+                $this->identicalTo($expectedThreshold),
+                $this->identicalTo(Transaction::BOOKED_VIA_SELECTION),
+                $this->identicalTo(3),
+            )
             ->willReturn(['success' => [], 'error' => []]);
 
         $this->createController(MassBook::class)->execute();
+    }
+
+    public function testWithoutAnAdminUserBookedByStaysNull(): void
+    {
+        $this->adminUserId = null;
+        $this->booker->expects($this->once())->method('autoBook')
+            ->with($this->anything(), $this->anything(), $this->anything(), $this->identicalTo(null))
+            ->willReturn(['success' => [], 'error' => []]);
+
+        $this->createController(AutoBook::class)->execute();
     }
 }

@@ -184,9 +184,36 @@ class Booker
     }
 
     /**
+     * The confidence a document was selected on before booking: its match confidence row for this
+     * temp transaction, or else the temp transaction's best confidence. book() stores a recalculated
+     * confidence in match_confidence, which can differ.
+     *
+     * @param TempTransaction $tempTransaction
+     * @param Invoice|Creditmemo $document
+     * @return float|null
+     */
+    protected function getSelectedConfidence(TempTransaction $tempTransaction, Invoice|Creditmemo $document): ?float
+    {
+        /** @var MatchConfidence $matchConfidence */
+        $matchConfidence = $this->matchConfidenceCollectionFactory->create()
+            ->addFieldToFilter('temp_transaction_id', $tempTransaction->getId())
+            ->addFieldToFilter('document_id', $document->getId())
+            ->getFirstItem();
+        $confidence = $matchConfidence->getId()
+            ? $matchConfidence->getConfidence()
+            : $tempTransaction->getMatchConfidence();
+
+        return $confidence === null ? null : (float) $confidence;
+    }
+
+    /**
      * @param TempTransaction|int $tempTransaction
      * @param Invoice|Creditmemo|int $document
      * @param bool $partial
+     * @param string|null $bookedVia Route that booked it, one of the Transaction::BOOKED_VIA_* constants
+     * @param int|null $bookedBy Admin user id
+     * @param float|null $selectedConfidence Confidence the document was selected on. Without it, the
+     *                                       one getSelectedConfidence() finds before booking.
      *
      * @return Transaction
      *
@@ -199,6 +226,9 @@ class Booker
         TempTransaction|int $tempTransaction,
         Invoice|Creditmemo|int $document,
         bool $partial = false,
+        ?string $bookedVia = null,
+        ?int $bookedBy = null,
+        ?float $selectedConfidence = null,
     ): Transaction {
         $db = $this->tempTransactionResource->getConnection();
         $db->beginTransaction();
@@ -211,12 +241,18 @@ class Booker
                 $document = $this->resolveDocumentRepository($tempTransaction)->get($document);
             }
 
+            // Before anything below deletes the match confidences or changes the temp transaction.
+            $selectedConfidence ??= $this->getSelectedConfidence($tempTransaction, $document);
+
             $this->saveDocument($document, true);
 
             $transaction = $this->transactionResource->fromTempTransaction($tempTransaction)
                 ->setDocumentId($document->getId())
                 ->setStatus(Transaction::STATUS_BOOKED)
-                ->setMatchConfidence($this->matching->getMatchConfidence($tempTransaction, $document));
+                ->setMatchConfidence($this->matching->getMatchConfidence($tempTransaction, $document))
+                ->setBookedVia($bookedVia)
+                ->setBookedBy($bookedBy)
+                ->setSelectedConfidence($selectedConfidence);
             $transaction->setHasDataChanges(true);
 
             $tempTransactionConfidences = $this->matchConfidenceCollectionFactory->create()
@@ -365,12 +401,19 @@ class Booker
 
     /**
      * @param int[]|null $ids
+     * @param float|int|null $minThreshold
+     * @param string|null $bookedVia Route that booked them, one of the Transaction::BOOKED_VIA_* constants
+     * @param int|null $bookedBy Admin user id
      *
      * @return int[][]
      * @throws CouldNotSaveException
      */
-    public function autoBook(?array $ids = null, $minThreshold = null): array
-    {
+    public function autoBook(
+        ?array $ids = null,
+        $minThreshold = null,
+        ?string $bookedVia = null,
+        ?int $bookedBy = null,
+    ): array {
         $result = [
             'success' => [],
             'error' => [],
@@ -409,7 +452,8 @@ class Booker
 
             usort($allMatches, fn($a, $b) => $b->getConfidence() <=> $a->getConfidence());
 
-            $documentId = $allMatches[0]->getDocumentId();
+            $selectedMatch = $allMatches[0];
+            $documentId = $selectedMatch->getDocumentId();
             foreach ($allRelatedBookedTransaction as $bookedTransaction) {
                 /** @var Transaction $bookedTransaction */
                 if ($bookedTransaction->getDocumentId() == $documentId && $bookedTransaction->getDocumentType() == $tempTransaction->getDocumentType()) {
@@ -429,7 +473,14 @@ class Booker
                     continue;
                 }
 
-                $allRelatedBookedTransaction[] = $this->book($tempTransaction, $document);
+                $allRelatedBookedTransaction[] = $this->book(
+                    $tempTransaction,
+                    $document,
+                    false,
+                    $bookedVia,
+                    $bookedBy,
+                    (float) $selectedMatch->getConfidence(),
+                );
 
                 $result['success'][] = $tempTransaction->getId();
             } catch (Exception $e) {

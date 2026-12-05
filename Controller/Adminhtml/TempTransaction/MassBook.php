@@ -6,9 +6,11 @@ use Exception;
 use Ibertrand\BankSync\Helper\Config;
 use Ibertrand\BankSync\Logger\Logger;
 use Ibertrand\BankSync\Model\ResourceModel\TempTransaction\CollectionFactory;
+use Ibertrand\BankSync\Model\Transaction;
 use Ibertrand\BankSync\Service\Booker;
 use Ibertrand\BankSync\Service\Matcher;
 use Magento\Backend\App\Action;
+use Magento\Backend\Model\Auth\Session;
 use Magento\Framework\App\ResponseInterface;
 use Magento\Framework\Controller\Result\Redirect;
 use Magento\Framework\Controller\ResultFactory;
@@ -28,6 +30,7 @@ class MassBook extends Action
         protected readonly Booker $booker,
         protected readonly Logger $logger,
         protected readonly Config $config,
+        protected readonly Session $authSession,
     ) {
         parent::__construct($context);
     }
@@ -42,6 +45,17 @@ class MassBook extends Action
     }
 
     /**
+     * The route recorded in booked_via on the transactions this booking creates.
+     *
+     * @param int[]|null $ids
+     * @return string
+     */
+    protected function getBookedVia(?array $ids): string
+    {
+        return Transaction::BOOKED_VIA_SELECTION;
+    }
+
+    /**
      * @return ResponseInterface|Redirect|ResultInterface
      * @throws LocalizedException
      */
@@ -53,7 +67,13 @@ class MassBook extends Action
         // autoBook() applies for a null threshold. A minimum of 0 here would book every line with a
         // single match, whatever its confidence.
         $minThreshold = $ids === null || $ids === [] ? null : 0;
-        $results = $this->booker->autoBook($ids, $minThreshold);
+        $bookedBy = $this->authSession->getUser()?->getId();
+        $results = $this->booker->autoBook(
+            $ids,
+            $minThreshold,
+            $this->getBookedVia($ids),
+            $bookedBy ? (int) $bookedBy : null,
+        );
         $successCount = count($results['success']);
         $errorCount = count($results['error']);
 

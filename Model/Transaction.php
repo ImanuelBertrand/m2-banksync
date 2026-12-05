@@ -37,6 +37,12 @@ use Magento\Framework\Model\AbstractModel;
  * @method Transaction setIgnoreReason(?string $reason)
  * @method int|null getIgnoredBy()
  * @method Transaction setIgnoredBy(?int $adminUserId)
+ * @method string|null getBookedVia()
+ * @method Transaction setBookedVia(?string $bookedVia)
+ * @method int|null getBookedBy()
+ * @method Transaction setBookedBy(?int $adminUserId)
+ * @method float|null getSelectedConfidence()
+ * @method Transaction setSelectedConfidence(?float $confidence)
  * @method string getCreatedAt()
  * @method Transaction setCreatedAt(string $createdAt)
  * @method string getUpdatedAt()
@@ -58,6 +64,23 @@ class Transaction extends AbstractModel
 
     /** Not a customer payment at all, and nothing we need. */
     public const STATUS_IGNORED = 'ignored';
+
+    /**
+     * Which route booked a transaction, stored in booked_via. Null for rows booked before the
+     * column existed and for bookings that name no route.
+     */
+
+    /** The toolbar's "Book all green lines": every line at the acceptance threshold. */
+    public const BOOKED_VIA_GREEN_LINES = 'green_lines';
+
+    /** The "Book" action of a single grid row. */
+    public const BOOKED_VIA_ROW = 'row';
+
+    /** The mass action on the rows selected in the grid. */
+    public const BOOKED_VIA_SELECTION = 'selection';
+
+    /** The details page, with a document picked by hand; may be a partial booking. */
+    public const BOOKED_VIA_MANUAL = 'manual';
 
     protected function _construct()
     {
