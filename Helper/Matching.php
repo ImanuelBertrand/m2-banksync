@@ -47,8 +47,7 @@ class Matching extends AbstractHelper
     ];
 
     /**
-     * How SEPA spells umlauts, reversed. strtr() replaces the longest match first and never rescans
-     * its own output.
+     * How SEPA spells umlauts, reversed.
      */
     public const UMLAUT_TRANSLITERATIONS = [
         'ae' => 'ä',
@@ -61,6 +60,12 @@ class Matching extends AbstractHelper
      * Fernández", short enough that the umlaut variants stay a handful.
      */
     public const MAX_NAME_WORDS = 5;
+
+    /**
+     * Salutations and titles banks put before a payer name, lower-case and without a trailing dot.
+     * Billing names rarely carry them.
+     */
+    public const NAME_PREFIXES = ['herr', 'frau', 'hr', 'fr', 'hrn', 'dr', 'prof', 'mr', 'mrs', 'ms', 'mme', 'mlle'];
 
     public function __construct(
         Context $context,
@@ -398,30 +403,23 @@ class Matching extends AbstractHelper
      * "MAX MUSTERMANN BAHNHOFSTR 12 9000 ST GALLEN", while the document says "Max Mustermann".
      * Containment cannot use an index, so this returns the leading word sequences instead
      * ("max", "max mustermann", "max mustermann bahnhofstr"), stopping at the first word with a
-     * digit, where the address starts. Also returned:
+     * digit, where the address starts. Leading salutations and titles ("HERR DR") are dropped.
+     * Also returned:
      * - the first two words swapped, for "MUSTERMANN, MAX" and "MUSTERMANN MAX";
-     * - umlauts restored per word, because SEPA transliterates them ("MUELLER") and the database
-     *   collation does not equate "ue" with "ü". Accents and case need nothing: utf8mb4_general_ci
-     *   already ignores both.
+     * - with a comma, what follows it put in front of what precedes it, for surnames of several
+     *   words: "VON DER LEYEN, URSULA" is "ursula von der leyen";
+     * - umlauts restored, because SEPA transliterates them ("MUELLER") and the database collation
+     *   does not equate "ue" with "ü". Accents and case need nothing: utf8mb4_general_ci already
+     *   ignores both. See getWordSpellings() for which umlauts are restored.
      *
      * @param string|null $payerName
      * @return string[] Lower-case and unique.
      */
     public function getBillingNameCandidates(?string $payerName): array
     {
-        $words = preg_split('/[\s,;]+/u', mb_strtolower((string) $payerName), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        $payerName = mb_strtolower((string) $payerName);
 
-        $nameWords = [];
-        foreach ($words as $word) {
-            if (preg_match('/\d/u', $word) || count($nameWords) === self::MAX_NAME_WORDS) {
-                break;
-            }
-            $nameWords[] = $word;
-        }
-        if ($nameWords === []) {
-            return [];
-        }
-
+        $nameWords = $this->getNameWords($payerName);
         $sequences = [];
         for ($length = 1; $length <= count($nameWords); $length++) {
             $sequences[] = array_slice($nameWords, 0, $length);
@@ -430,26 +428,71 @@ class Matching extends AbstractHelper
             $sequences[] = [$nameWords[1], $nameWords[0]];
         }
 
+        $commaPosition = mb_strpos($payerName, ',');
+        if ($commaPosition !== false) {
+            $surnameWords = $this->getNameWords(mb_substr($payerName, 0, $commaPosition));
+            $givenWords = $this->getNameWords(mb_substr($payerName, $commaPosition + 1));
+            $maxGivenWords = self::MAX_NAME_WORDS - count($surnameWords);
+            if ($surnameWords !== []) {
+                for ($length = 1; $length <= min(count($givenWords), $maxGivenWords); $length++) {
+                    $sequences[] = [...array_slice($givenWords, 0, $length), ...$surnameWords];
+                }
+            }
+        }
+
         $candidates = [];
         foreach ($sequences as $sequence) {
             foreach ($this->getSpellingVariants($sequence) as $variant) {
                 $candidates[$variant] = true;
             }
         }
-        return array_map(strval(...), array_keys($candidates));
+        return array_keys($candidates);
     }
 
     /**
-     * Every combination of each word as written and with its transliterated umlauts restored.
+     * The leading words of a lower-case name: salutations and titles dropped, up to the first word
+     * with a digit, at most MAX_NAME_WORDS.
+     *
+     * @param string $name
+     * @return string[]
+     */
+    protected function getNameWords(string $name): array
+    {
+        $words = preg_split('/[\s,;]+/u', $name, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        while ($words !== [] && in_array(rtrim($words[0], '.'), self::NAME_PREFIXES, true)) {
+            array_shift($words);
+        }
+
+        $nameWords = [];
+        foreach ($words as $word) {
+            if (preg_match('/\d/u', $word) || count($nameWords) === self::MAX_NAME_WORDS) {
+                break;
+            }
+            $nameWords[] = $word;
+        }
+        return $nameWords;
+    }
+
+    /**
+     * Every combination of the words' spellings. When the combinations would exceed one per word
+     * and umlaut choice (2^MAX_NAME_WORDS), each word falls back to as written and fully restored.
      *
      * @param string[] $words
      * @return string[]
      */
     protected function getSpellingVariants(array $words): array
     {
+        $spellingsPerWord = array_map($this->getWordSpellings(...), $words);
+        $combinations = array_product(array_map(count(...), $spellingsPerWord));
+        if ($combinations > 2 ** self::MAX_NAME_WORDS) {
+            $spellingsPerWord = array_map(
+                fn(string $word): array => array_values(array_unique([$word, strtr($word, self::UMLAUT_TRANSLITERATIONS)])),
+                $words,
+            );
+        }
+
         $variants = [''];
-        foreach ($words as $word) {
-            $spellings = array_unique([$word, strtr($word, self::UMLAUT_TRANSLITERATIONS)]);
+        foreach ($spellingsPerWord as $spellings) {
             $next = [];
             foreach ($variants as $prefix) {
                 foreach ($spellings as $spelling) {
@@ -459,6 +502,38 @@ class Matching extends AbstractHelper
             $variants = $next;
         }
         return $variants;
+    }
+
+    /**
+     * A word as written, with all its "ae", "oe" and "ue" restored, and with all but one or only one
+     * of them restored. A word can mix a transliterated umlaut with a real "ue": "HUEBNER-QUEISSER"
+     * is "hübner-queisser". Every subset would grow exponentially in the occurrences; these are at
+     * most two per occurrence, and every subset up to three occurrences.
+     *
+     * @param string $word
+     * @return string[]
+     */
+    protected function getWordSpellings(string $word): array
+    {
+        $parts = preg_split('/(ae|oe|ue)/u', $word, -1, PREG_SPLIT_DELIM_CAPTURE) ?: [$word];
+        // Odd indexes are the transliterations.
+        $occurrences = array_values(array_filter(array_keys($parts), fn(int $i): bool => $i % 2 === 1));
+
+        $restoredSets = [[], $occurrences];
+        foreach ($occurrences as $occurrence) {
+            $restoredSets[] = [$occurrence];
+            $restoredSets[] = array_values(array_diff($occurrences, [$occurrence]));
+        }
+
+        $spellings = [];
+        foreach ($restoredSets as $restored) {
+            $spelling = '';
+            foreach ($parts as $i => $part) {
+                $spelling .= in_array($i, $restored, true) ? self::UMLAUT_TRANSLITERATIONS[$part] : $part;
+            }
+            $spellings[$spelling] = true;
+        }
+        return array_keys($spellings);
     }
 
     /**

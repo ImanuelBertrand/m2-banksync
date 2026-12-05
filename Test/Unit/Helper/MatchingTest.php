@@ -82,6 +82,22 @@ class MatchingTest extends TestCase
             ],
             'tabs and newlines are separators' => ["MAX\tMUSTERMANN\n", ['max', 'max mustermann', 'mustermann max']],
             'real umlauts are kept, case folded' => ['JÜRGEN MÜLLER', ['jürgen', 'jürgen müller', 'müller jürgen']],
+            'salutation and title are dropped' => ['HERR DR. MAX MUSTERMANN', ['max', 'max mustermann', 'mustermann max']],
+            'only a salutation' => ['FRAU', []],
+            'surname of several words before a comma' => [
+                'VON DER LEYEN, URSULA',
+                ['von', 'von der', 'von der leyen', 'von der leyen ursula', 'der von', 'ursula von der leyen'],
+            ],
+            'comma with a salutation and an address after it' => [
+                // The street has no digit of its own, so it counts as a name word, as without a comma.
+                'MUSTERMANN, HERR MAX PETER HAUPTSTR 1',
+                [
+                    'mustermann', 'mustermann herr', 'mustermann herr max', 'mustermann herr max peter',
+                    'mustermann herr max peter hauptstr', 'herr mustermann',
+                    'max mustermann', 'max peter mustermann', 'max peter hauptstr mustermann',
+                ],
+            ],
+            'comma without a surname' => [', MAX', ['max']],
         ];
     }
 
@@ -129,12 +145,38 @@ class MatchingTest extends TestCase
         $this->assertSame(array_values(array_unique($candidates)), $candidates);
     }
 
-    public function testCandidatesAreStrings(): void
+    public function testRealAndTransliteratedUmlautsInOneWord(): void
     {
-        // array_keys() turns numeric-looking keys into ints; IN (?) must still compare strings.
-        foreach ($this->createMatching()->getBillingNameCandidates('A B') as $candidate) {
-            $this->assertIsString($candidate);
-        }
+        // "hübner" is transliterated, the "ue" in "queisser" is real.
+        $candidates = $this->createMatching()->getBillingNameCandidates('HUEBNER-QUEISSER');
+
+        $this->assertContains('hübner-queisser', $candidates);
+        $this->assertContains('huebner-queisser', $candidates);
+        $this->assertContains('hübner-qüisser', $candidates);
+    }
+
+    public function testEveryCombinationUpToThreeUmlautsInOneWord(): void
+    {
+        $candidates = $this->createMatching()->getBillingNameCandidates('AEOEUE');
+
+        $this->assertEqualsCanonicalizing(
+            ['aeoeue', 'äoeue', 'aeöue', 'aeoeü', 'äöue', 'äoeü', 'aeöü', 'äöü'],
+            $candidates,
+        );
+    }
+
+    public function testManyUmlautsInEveryWordStayBounded(): void
+    {
+        // Four occurrences in each of five words: 10 spellings per word, which would multiply to 10^5
+        // for the full name. A sequence over 2^5 combinations falls back to as written and fully
+        // restored per word: 10 for one word, then 2^2 + 2^3 + 2^4 + 2^5. The swapped pair adds
+        // nothing here, all five words being the same.
+        $word = 'AEOEUEAE';
+        $candidates = $this->createMatching()->getBillingNameCandidates(implode(' ', array_fill(0, 5, $word)));
+
+        $this->assertCount(70, $candidates);
+        $this->assertContains('äöüä äöüä', $candidates);
+        $this->assertContains('aeoeueae', $candidates);
     }
 
     // -----------------------------------------------------------------------------------------
