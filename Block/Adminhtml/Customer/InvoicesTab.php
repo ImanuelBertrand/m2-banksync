@@ -23,7 +23,7 @@ class InvoicesTab extends TabWrapper
      * reads a tab block's sort_order when set (Tabs::addWrappedBlock). 55 slots this tab between Orders
      * and Carts — i.e. directly below Orders.
      */
-    private const TAB_SORT_ORDER = 55;
+    private const int TAB_SORT_ORDER = 55;
 
     /**
      * @var bool

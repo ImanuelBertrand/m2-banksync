@@ -19,7 +19,7 @@ use ReflectionClass;
 #[AllowMockObjectsWithoutExpectations]
 class MatchingTest extends TestCase
 {
-    private const WEIGHTS = ['amount' => 40.0, 'purpose' => 30.0, 'payer_name' => 30.0];
+    private const array WEIGHTS = ['amount' => 40.0, 'purpose' => 30.0, 'payer_name' => 30.0];
 
     private function createMatching(float $threshold = 10.0, bool $strict = false, float $nameScore = 0.0): Matching
     {
@@ -45,14 +45,14 @@ class MatchingTest extends TestCase
 
     private function createTransaction(float|string|null $amount): TempTransaction
     {
-        $transaction = (new ReflectionClass(TempTransaction::class))->newInstanceWithoutConstructor();
+        $transaction = new ReflectionClass(TempTransaction::class)->newInstanceWithoutConstructor();
         $transaction->setData('amount', $amount);
         return $transaction;
     }
 
     private function createInvoice(float|string $grandTotal): Invoice
     {
-        $invoice = (new ReflectionClass(Invoice::class))->newInstanceWithoutConstructor();
+        $invoice = new ReflectionClass(Invoice::class)->newInstanceWithoutConstructor();
         $invoice->setData('grand_total', $grandTotal);
         return $invoice;
     }

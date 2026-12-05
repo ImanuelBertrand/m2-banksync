@@ -87,7 +87,7 @@ class MatcherTest extends TestCase
 
     private function createTransaction(float|string|null $amount, ?string $payerName = null): TempTransaction
     {
-        $transaction = (new ReflectionClass(TempTransaction::class))->newInstanceWithoutConstructor();
+        $transaction = new ReflectionClass(TempTransaction::class)->newInstanceWithoutConstructor();
         $transaction->setData([
             'entity_id' => 7,
             'amount' => $amount,
@@ -101,7 +101,7 @@ class MatcherTest extends TestCase
 
     private function invoke(Matcher $matcher, string $method, mixed ...$args): mixed
     {
-        return (new ReflectionMethod($matcher, $method))->invoke($matcher, ...$args);
+        return new ReflectionMethod($matcher, $method)->invoke($matcher, ...$args);
     }
 
     // -----------------------------------------------------------------------------------------

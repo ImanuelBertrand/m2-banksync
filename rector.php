@@ -21,7 +21,7 @@ return RectorConfig::configure()
             __DIR__ . '/Block/Adminhtml/Customer/Edit/Tab/Invoices.php',
         ],
     ])
-    ->withPhpSets(php81: true)
+    ->withPhpSets(php84: true)
     ->withPreparedSets(
         codeQuality: true,
     );
