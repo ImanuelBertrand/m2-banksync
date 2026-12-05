@@ -64,12 +64,18 @@
             "ignored_by": true,
             "booked_via": true,
             "booked_by": true,
-            "selected_confidence": true
+            "selected_confidence": true,
+            "review_status": true,
+            "review_note": true,
+            "reviewed_by": true,
+            "reviewed_at": true
         },
         "index": {
             "BANKSYNC_TRANSACTION_HASH": true,
             "BANKSYNC_TRANSACTION_STATUS": true,
-            "BANKSYNC_TRANSACTION_DOCUMENT_TYPE_DOCUMENT_ID": true
+            "BANKSYNC_TRANSACTION_DOCUMENT_TYPE_DOCUMENT_ID": true,
+            "BANKSYNC_TRANSACTION_REVIEW_STATUS": true,
+            "BANKSYNC_TRANSACTION_CREATED_AT": true
         },
         "constraint": {
             "PRIMARY": true,

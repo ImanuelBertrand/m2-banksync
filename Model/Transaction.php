@@ -43,6 +43,15 @@ use Magento\Framework\Model\AbstractModel;
  * @method Transaction setBookedBy(?int $adminUserId)
  * @method float|null getSelectedConfidence()
  * @method Transaction setSelectedConfidence(?float $confidence)
+
+ * @method string|null getReviewStatus()
+ * @method Transaction setReviewStatus(?string $reviewStatus)
+ * @method string|null getReviewNote()
+ * @method Transaction setReviewNote(?string $reviewNote)
+ * @method int|null getReviewedBy()
+ * @method Transaction setReviewedBy(?int $adminUserId)
+ * @method string|null getReviewedAt()
+ * @method Transaction setReviewedAt(?string $reviewedAt)
  * @method string getCreatedAt()
  * @method Transaction setCreatedAt(string $createdAt)
  * @method string getUpdatedAt()
@@ -81,6 +90,12 @@ class Transaction extends AbstractModel
 
     /** The details page, with a document picked by hand; may be a partial booking. */
     public const BOOKED_VIA_MANUAL = 'manual';
+
+    /** Flagged: someone has to double-check that this booking went to the right document. */
+    public const REVIEW_PENDING = 'pending';
+
+    /** Double-checked and confirmed. A wrong booking is unbooked instead. */
+    public const REVIEW_CHECKED = 'checked';
 
     protected function _construct()
     {

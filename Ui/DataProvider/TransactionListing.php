@@ -12,6 +12,7 @@ use Magento\Customer\Model\CustomerFactory;
 use Magento\Customer\Model\ResourceModel\Customer as CustomerResource;
 use Magento\Customer\Model\ResourceModel\Customer\CollectionFactory as CustomerCollectionFactory;
 use Magento\Framework\Api\Filter;
+use Magento\Framework\App\ResourceConnection;
 use Magento\Framework\UrlInterface;
 use Magento\Sales\Model\Order\CreditmemoRepository;
 use Magento\Sales\Model\Order\InvoiceRepository;
@@ -41,6 +42,7 @@ class TransactionListing extends AbstractDataProvider
         protected readonly CustomerFactory $customerFactory,
         protected readonly CustomerResource $customerResource,
         protected readonly Logger $logger,
+        protected readonly ResourceConnection $resourceConnection,
         array $meta = [],
         array $data = [],
     ) {
@@ -57,6 +59,7 @@ class TransactionListing extends AbstractDataProvider
     public function getData()
     {
         $data = parent::getData();
+        $reviewerNames = $this->getAdminUserNames(array_column($data['items'], 'reviewed_by'));
 
         foreach ($data['items'] as &$item) {
             try {
@@ -107,6 +110,7 @@ class TransactionListing extends AbstractDataProvider
                     $item['customer_increment_id'] = "";
                 }
 
+                $item['reviewed_by_name'] = $reviewerNames[(int) ($item['reviewed_by'] ?? 0)] ?? '';
             } catch (Exception $e) {
                 $this->logger->error($e);
                 $item['document'] = "[ERROR]";
@@ -114,6 +118,25 @@ class TransactionListing extends AbstractDataProvider
         }
 
         return $data;
+    }
+
+    /**
+     * User names of admin users, by id, for showing who checked a booking.
+     *
+     * @param array $userIds
+     * @return array<int, string>
+     */
+    protected function getAdminUserNames(array $userIds): array
+    {
+        $userIds = array_values(array_unique(array_filter(array_map(intval(...), $userIds))));
+        if ($userIds === []) {
+            return [];
+        }
+        $connection = $this->resourceConnection->getConnection();
+        $select = $connection->select()
+            ->from($this->resourceConnection->getTableName('admin_user'), ['user_id', 'username'])
+            ->where('user_id IN (?)', $userIds);
+        return array_map(strval(...), $connection->fetchPairs($select));
     }
 
     /**

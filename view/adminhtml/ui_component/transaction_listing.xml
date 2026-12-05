@@ -52,6 +52,17 @@
                     </confirm>
                 </settings>
             </action>
+            <action name="mark_checked">
+                <settings>
+                    <url path="banksync/transaction/markChecked"/>
+                    <type>mark_checked</type>
+                    <label translate="true">Mark as checked</label>
+                    <confirm>
+                        <title translate="true">Mark as checked</title>
+                        <message translate="true">Confirm that the selected bookings went to the right document? Only bookings flagged for review are changed.</message>
+                    </confirm>
+                </settings>
+            </action>
         </massaction>
     </listingToolbar>
     <columns name="transaction_columns">
@@ -173,6 +184,35 @@
             <settings>
                 <filter>text</filter>
                 <label translate="true">Ignore Reason</label>
+            </settings>
+        </column>
+        <column name="review_status" component="Magento_Ui/js/grid/columns/select" sortOrder="6">
+            <settings>
+                <options class="Ibertrand\BankSync\Model\Config\Source\ReviewStatus"/>
+                <filter>select</filter>
+                <dataType>select</dataType>
+                <label translate="true">Review</label>
+            </settings>
+        </column>
+        <column name="review_note" sortOrder="7">
+            <settings>
+                <filter>text</filter>
+                <label translate="true">Review Note</label>
+            </settings>
+        </column>
+        <column name="reviewed_by_name" sortOrder="150">
+            <settings>
+                <sortable>false</sortable>
+                <visible>false</visible>
+                <label translate="true">Checked By</label>
+            </settings>
+        </column>
+        <column name="reviewed_at" class="Magento\Ui\Component\Listing\Columns\Date" component="Magento_Ui/js/grid/columns/date" sortOrder="160">
+            <settings>
+                <filter>dateRange</filter>
+                <dataType>date</dataType>
+                <visible>false</visible>
+                <label translate="true">Checked At</label>
             </settings>
         </column>
         <actionsColumn name="actions" class="Ibertrand\BankSync\Ui\Component\Listing\Column\Transaction\Actions"

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Ibertrand\BankSync\Ui\Component\Listing\Column\Transaction;
 
+use Ibertrand\BankSync\Model\Transaction;
 use Magento\Framework\UrlInterface;
 use Magento\Framework\View\Element\UiComponent\ContextInterface;
 use Magento\Framework\View\Element\UiComponentFactory;
@@ -35,6 +36,16 @@ class Actions extends Column
                         'label' => __('⤺ Undo'),
                         'hidden' => false,
                     ];
+                    if (($item['review_status'] ?? null) === Transaction::REVIEW_PENDING) {
+                        $item[$name]['mark_checked'] = [
+                            'href' => $this->urlBuilder->getUrl(
+                                'banksync/transaction/markChecked',
+                                ['id' => $item['entity_id']],
+                            ),
+                            'label' => __('✓ Checked'),
+                            'hidden' => false,
+                        ];
+                    }
                 }
             }
         }

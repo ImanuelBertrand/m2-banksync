@@ -63,6 +63,13 @@
         <column xsi:type="varchar" name="booked_via" nullable="true" length="20" comment="Route that booked it: green_lines, row, selection or manual"/>
         <column xsi:type="int" name="booked_by" unsigned="true" nullable="true" comment="Admin user who booked it"/>
         <column xsi:type="float" name="selected_confidence" nullable="true" comment="Confidence the document was selected on, before booking"/>
+        <!-- Double-checking a booking: "pending" flags it for review, "checked" means someone confirmed it.
+             Empty for bookings nobody asked to review. A wrong booking is unbooked instead, which
+             deletes this row and leaves a comment in the order history. -->
+        <column xsi:type="varchar" name="review_status" nullable="true" length="20" comment="Review: pending or checked"/>
+        <column xsi:type="text" name="review_note" nullable="true" comment="Why the booking needs review"/>
+        <column xsi:type="int" name="reviewed_by" unsigned="true" nullable="true" comment="Admin user who checked it"/>
+        <column xsi:type="datetime" name="reviewed_at" nullable="true" comment="When it was checked"/>
         <column xsi:type="datetime" name="created_at" nullable="false" default="CURRENT_TIMESTAMP" comment="Creation Time"/>
         <column xsi:type="timestamp" name="updated_at" nullable="false" default="CURRENT_TIMESTAMP" on_update="true" comment="Update Time"/>
         <constraint xsi:type="primary" referenceId="PRIMARY">
@@ -80,6 +87,13 @@
         </index>
         <index referenceId="BANKSYNC_TRANSACTION_STATUS" indexType="btree">
             <column name="status"/>
+        </index>
+        <index referenceId="BANKSYNC_TRANSACTION_REVIEW_STATUS" indexType="btree">
+            <column name="review_status"/>
+        </index>
+        <!-- banksync:review:flag-suspects counts the bookings around each suspect's booking time. -->
+        <index referenceId="BANKSYNC_TRANSACTION_CREATED_AT" indexType="btree">
+            <column name="created_at"/>
         </index>
     </table>
     <table name="banksync_temptransaction_confidence" resource="default" engine="innodb" comment="BankSync Transaction Confidence">

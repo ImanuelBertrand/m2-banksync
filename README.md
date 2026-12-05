@@ -55,3 +55,21 @@ form: `Sales > Bank Sync > New Transactions > Import new transactions > CSV form
 
 Go to `Sales > Bank Sync > New Transactions` to import bank statements and compare them with the existing invoices and credit memos.
 Once you have confirmed the matches (booked the transactions), you'll find them in `Sales > Bank Sync > Booked Transactions`.
+
+### Double-checking bookings
+
+Bookings can be flagged for review. In `Booked Transactions`, filter the `Review` column on `Needs review`: the
+`Review Note` says what does not match between the payment and its document. If the booking is right, mark it as
+checked (row action or mass action). If it is wrong, unbook it and book the payment to the right document; unbooking
+leaves a comment in the order history.
+
+To flag bookings that "Book all green lines" may have made without checking them, i.e. below a confidence and in a
+burst of bookings:
+
+```bash
+bin/magento banksync:review:flag-suspects --from=2026-03-14 --dry-run   # list them
+bin/magento banksync:review:flag-suspects --from=2026-03-14             # flag them
+```
+
+Options: `--to`, `--below` (default: the acceptance threshold), `--burst-size` (default 3; 1 for every booking),
+`--burst-minutes` (default 2) and `--all` (also flag bookings whose amount and document or order number match).

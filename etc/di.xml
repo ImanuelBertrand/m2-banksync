@@ -13,6 +13,7 @@
             <argument name="commands" xsi:type="array">
                 <item name="banksync_match" xsi:type="object">Ibertrand\BankSync\Console\Command\MatchTransactions</item>
                 <item name="banksync_calc_hashes" xsi:type="object">Ibertrand\BankSync\Console\Command\CalcHashes</item>
+                <item name="banksync_review_flag_suspects" xsi:type="object">Ibertrand\BankSync\Console\Command\FlagSuspects</item>
             </argument>
         </arguments>
     </type>
