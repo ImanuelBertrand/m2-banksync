@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Ibertrand\BankSync\Block\Adminhtml\Customer;
 
 use Magento\Backend\Block\Template\Context;

@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Ibertrand\BankSync\Model\ResourceModel\Dunning;
 
 use Ibertrand\BankSync\Model\Dunning as Model;

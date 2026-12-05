@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Ibertrand\BankSync\Model\Config\Source;
 
 use Ibertrand\BankSync\Model\Transaction;

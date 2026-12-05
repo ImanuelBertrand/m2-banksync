@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Ibertrand\BankSync\Setup\Patch\Schema;
 
 use Magento\Framework\Setup\ModuleDataSetupInterface;

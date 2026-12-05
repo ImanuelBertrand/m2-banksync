@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Ibertrand\BankSync\Model\ResourceModel\CsvFormat;
 
 use Ibertrand\BankSync\Model\CsvFormat as Model;

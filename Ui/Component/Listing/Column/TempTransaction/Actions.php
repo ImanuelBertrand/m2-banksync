@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Ibertrand\BankSync\Ui\Component\Listing\Column\TempTransaction;
 
 use Ibertrand\BankSync\Helper\Config;

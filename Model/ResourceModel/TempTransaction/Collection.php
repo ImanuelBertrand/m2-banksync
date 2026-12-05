@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Ibertrand\BankSync\Model\ResourceModel\TempTransaction;
 
 use Ibertrand\BankSync\Model\ResourceModel\TempTransaction as TempTransactionResource;
