@@ -46,6 +46,22 @@ class Matching extends AbstractHelper
 
     ];
 
+    /**
+     * How SEPA spells umlauts, reversed. strtr() replaces the longest match first and never rescans
+     * its own output.
+     */
+    public const UMLAUT_TRANSLITERATIONS = [
+        'ae' => 'ä',
+        'oe' => 'ö',
+        'ue' => 'ü',
+    ];
+
+    /**
+     * Leading payer-name words looked up as a billing name. Long enough for "Maria de la Cruz
+     * Fernández", short enough that the umlaut variants stay a handful.
+     */
+    public const MAX_NAME_WORDS = 5;
+
     public function __construct(
         Context $context,
         protected readonly CustomerFactory $customerFactory,
@@ -341,15 +357,108 @@ class Matching extends AbstractHelper
         $weightPurpose = $this->config->getWeightConfig('purpose');
         $weightName = $this->config->getWeightConfig('payer_name');
 
-        $amountDif = abs(abs($tempTransaction->getAmount()) - $document->getGrandTotal());
-
-        $amountScore = $this->config->useStrictAmountMatching()
-            ? $amountDif < 0.01 ? $weightAmount : 0
-            : $weightAmount * ($amountDif < 0.01 ? 1 : (1 - $amountDif / $this->config->getAmountThreshold()));
+        $amountScore = $weightAmount * $this->compareAmount($tempTransaction, $document);
         $purposeScore = $weightPurpose * $this->comparePurpose($tempTransaction, $document);
         $nameScore = $weightName * $this->compareName($tempTransaction, $document);
 
         return round($amountScore + $purposeScore + $nameScore);
+    }
+
+    /**
+     * 1 for an exact amount, falling linearly to 0 at the configured threshold, and never below 0.
+     *
+     * A document can be a candidate without its amount being close: found through a number in the
+     * purpose or through the payer name. A negative score there would subtract from the purpose and
+     * name scores, so a partial payment with a perfect name or invoice number could never be matched.
+     * Without a threshold to scale by, only an exact amount counts.
+     *
+     * @param TempTransaction $tempTransaction
+     * @param Invoice|Creditmemo $document
+     * @return float In [0, 1].
+     */
+    protected function compareAmount(TempTransaction $tempTransaction, Invoice|Creditmemo $document): float
+    {
+        $amountDif = abs(abs((float) $tempTransaction->getAmount()) - (float) $document->getGrandTotal());
+        if ($amountDif < 0.01) {
+            return 1.0;
+        }
+
+        $threshold = $this->config->getAmountThreshold();
+        if ($this->config->useStrictAmountMatching() || $threshold <= 0) {
+            return 0.0;
+        }
+
+        return max(0.0, 1 - $amountDif / $threshold);
+    }
+
+    /**
+     * The billing names a document of this payer could carry, for an exact, indexed lookup.
+     *
+     * Banks put the payer's name first and often append the address, e.g.
+     * "MAX MUSTERMANN BAHNHOFSTR 12 9000 ST GALLEN", while the document says "Max Mustermann".
+     * Containment cannot use an index, so this returns the leading word sequences instead
+     * ("max", "max mustermann", "max mustermann bahnhofstr"), stopping at the first word with a
+     * digit, where the address starts. Also returned:
+     * - the first two words swapped, for "MUSTERMANN, MAX" and "MUSTERMANN MAX";
+     * - umlauts restored per word, because SEPA transliterates them ("MUELLER") and the database
+     *   collation does not equate "ue" with "ü". Accents and case need nothing: utf8mb4_general_ci
+     *   already ignores both.
+     *
+     * @param string|null $payerName
+     * @return string[] Lower-case and unique.
+     */
+    public function getBillingNameCandidates(?string $payerName): array
+    {
+        $words = preg_split('/[\s,;]+/u', mb_strtolower((string) $payerName), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+
+        $nameWords = [];
+        foreach ($words as $word) {
+            if (preg_match('/\d/u', $word) || count($nameWords) === self::MAX_NAME_WORDS) {
+                break;
+            }
+            $nameWords[] = $word;
+        }
+        if ($nameWords === []) {
+            return [];
+        }
+
+        $sequences = [];
+        for ($length = 1; $length <= count($nameWords); $length++) {
+            $sequences[] = array_slice($nameWords, 0, $length);
+        }
+        if (count($nameWords) >= 2) {
+            $sequences[] = [$nameWords[1], $nameWords[0]];
+        }
+
+        $candidates = [];
+        foreach ($sequences as $sequence) {
+            foreach ($this->getSpellingVariants($sequence) as $variant) {
+                $candidates[$variant] = true;
+            }
+        }
+        return array_map(strval(...), array_keys($candidates));
+    }
+
+    /**
+     * Every combination of each word as written and with its transliterated umlauts restored.
+     *
+     * @param string[] $words
+     * @return string[]
+     */
+    protected function getSpellingVariants(array $words): array
+    {
+        $variants = [''];
+        foreach ($words as $word) {
+            $spellings = array_unique([$word, strtr($word, self::UMLAUT_TRANSLITERATIONS)]);
+            $next = [];
+            foreach ($variants as $prefix) {
+                foreach ($spellings as $spelling) {
+                    $next[] = ltrim($prefix . ' ' . $spelling);
+                }
+            }
+            $variants = $next;
+        }
+        return $variants;
     }
 
     /**

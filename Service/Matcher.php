@@ -78,7 +78,9 @@ class Matcher
      */
     protected function getBaseDocumentCollection(TempTransaction $tempTransaction): InvoiceCollection|CreditmemoCollection
     {
-        $collection = $tempTransaction->getAmount() >= 0
+        // The same rule as everywhere else that tells invoices from credit memos. The match table keeps
+        // only the document id, so a disagreement makes the listing load a credit memo by an invoice's id.
+        $collection = $tempTransaction->getDocumentType() === 'invoice'
             ? $this->invoiceCollectionFactory->create()
             : $this->creditmemoCollectionFactory->create();
 
@@ -221,18 +223,73 @@ class Matcher
      */
     protected function getDocumentsViaAmount(TempTransaction $tempTransaction): array
     {
-        $amount = abs($tempTransaction->getAmount());
+        $amount = abs((float) $tempTransaction->getAmount());
         $amountThreshold = $this->config->getAmountThreshold();
+
+        return $this->addDateWindow($this->getBaseDocumentCollection($tempTransaction), $tempTransaction)
+            ->addFieldToFilter('grand_total', ['gteq' => $amount - $amountThreshold])
+            ->addFieldToFilter('grand_total', ['lteq' => $amount + $amountThreshold])
+            ->getItems();
+    }
+
+    /**
+     * Documents created between the configured start date and the end of the window after the
+     * transaction date: a payment does not precede its document by more than that.
+     *
+     * @param InvoiceCollection|CreditmemoCollection $collection
+     * @param TempTransaction $tempTransaction
+     * @return InvoiceCollection|CreditmemoCollection
+     */
+    protected function addDateWindow(
+        InvoiceCollection|CreditmemoCollection $collection,
+        TempTransaction $tempTransaction,
+    ): InvoiceCollection|CreditmemoCollection {
         $latestDate = date(
             'Y-m-d H:i:s',
             strtotime((string) $tempTransaction->getTransactionDate()) + $this->config->getDateThreshold() * 86400,
         );
 
-        return $this->getBaseDocumentCollection($tempTransaction)
+        return $collection
             ->addFieldToFilter('main_table.created_at', ['gteq' => $this->config->getStartDate()])
-            ->addFieldToFilter('main_table.created_at', ['lteq' => $latestDate])
-            ->addFieldToFilter('grand_total', ['gteq' => $amount - $amountThreshold])
-            ->addFieldToFilter('grand_total', ['lteq' => $amount + $amountThreshold])
+            ->addFieldToFilter('main_table.created_at', ['lteq' => $latestDate]);
+    }
+
+    /**
+     * Documents whose billing name is how the payer name starts. Runs for every transaction, not
+     * as a fallback, so a wrong candidate found by amount cannot hide the right one found by name.
+     *
+     * The grid table is the only place the billing name is a single, indexed column. The lookup is
+     * an exact IN on that index; the document query after it is one by primary key. The start date
+     * keeps a common name from pulling in every document of every year as ids.
+     *
+     * @param TempTransaction $tempTransaction
+     * @return array
+     * @throws LocalizedException
+     */
+    protected function getDocumentsViaPayerName(TempTransaction $tempTransaction): array
+    {
+        $names = $this->matching->getBillingNameCandidates($tempTransaction->getPayerName());
+        if ($names === []) {
+            return [];
+        }
+
+        $collection = $this->getBaseDocumentCollection($tempTransaction);
+        $connection = $collection->getConnection();
+        $gridTable = $collection->getResource()->getTable(
+            $tempTransaction->getDocumentType() === 'invoice' ? 'sales_invoice_grid' : 'sales_creditmemo_grid',
+        );
+        $documentIds = $connection->fetchCol(
+            $connection->select()
+                ->from($gridTable, ['entity_id'])
+                ->where('billing_name IN (?)', $names)
+                ->where('created_at >= ?', $this->config->getStartDate()),
+        );
+        if ($documentIds === []) {
+            return [];
+        }
+
+        return $this->addDateWindow($collection, $tempTransaction)
+            ->addFieldToFilter('main_table.entity_id', ['in' => $documentIds])
             ->getItems();
     }
 
@@ -310,7 +367,8 @@ class Matcher
         // one strategy is scored once instead of once per strategy.
         return $this->getDocumentsViaAmount($tempTransaction)
             + $this->getDocumentsViaDocumentNumbers($tempTransaction)
-            + $this->getDocumentsViaOrderIds($tempTransaction);
+            + $this->getDocumentsViaOrderIds($tempTransaction)
+            + $this->getDocumentsViaPayerName($tempTransaction);
     }
 
     /**
@@ -324,7 +382,11 @@ class Matcher
     protected function processTempTransaction(TempTransaction $tempTransaction): int
     {
         $this->deleteConfidences($tempTransaction);
-        $confidences = $this->getDocumentConfidences($tempTransaction);
+        // A 0.00 line (the bank's statement closing, every month end) pays nothing, so it has no
+        // document to match. Looked up anyway, it lands on the zero-total invoices.
+        $confidences = $this->isZeroAmount($tempTransaction)
+            ? []
+            : $this->getDocumentConfidences($tempTransaction);
         if ($confidences !== []) {
             $this->saveConfidences($tempTransaction, $confidences);
         }
@@ -336,6 +398,15 @@ class Matcher
         $this->tempTransactionResource->save($tempTransaction);
 
         return count($confidences);
+    }
+
+    /**
+     * @param TempTransaction $tempTransaction
+     * @return bool
+     */
+    protected function isZeroAmount(TempTransaction $tempTransaction): bool
+    {
+        return abs((float) $tempTransaction->getAmount()) < 0.005;
     }
 
     /**
