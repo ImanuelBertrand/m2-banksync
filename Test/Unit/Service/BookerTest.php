@@ -212,21 +212,19 @@ class BookerTest extends TestCase
         $this->assertSame(['temp_transaction_id' => 7, 'document_id' => 11], $this->matchConfidenceFilters[0]);
     }
 
-    public function testBookFallsBackToTheTempTransactionsConfidence(): void
+    public function testBookOfADocumentWithoutAMatchConfidenceRowLeavesTheSelectedConfidenceNull(): void
     {
+        // A document picked in the document search has no row; the temp transaction's 90 belongs to
+        // its best match, a different document, and must not be recorded for this one.
         $this->matching->method('getMatchConfidence')->willReturn(62.0);
 
-        $transaction = $this->createBooker()->book($this->createTempTransaction(90.0), $this->createInvoice());
-
-        $this->assertSame(90.0, $transaction->getSelectedConfidence());
-        $this->assertSame(62.0, $transaction->getMatchConfidence());
-    }
-
-    public function testBookWithoutAnyConfidenceLeavesTheSelectedConfidenceNull(): void
-    {
-        $this->matching->method('getMatchConfidence')->willReturn(62.0);
-
-        $transaction = $this->createBooker()->book($this->createTempTransaction(null), $this->createInvoice());
+        $transaction = $this->createBooker()->book(
+            $this->createTempTransaction(90.0),
+            $this->createInvoice(),
+            false,
+            Transaction::BOOKED_VIA_MANUAL,
+            3,
+        );
 
         $this->assertNull($transaction->getSelectedConfidence());
         $this->assertSame(62.0, $transaction->getMatchConfidence());

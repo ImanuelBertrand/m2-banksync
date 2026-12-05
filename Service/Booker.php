@@ -185,8 +185,10 @@ class Booker
 
     /**
      * The confidence a document was selected on before booking: its match confidence row for this
-     * temp transaction, or else the temp transaction's best confidence. book() stores a recalculated
-     * confidence in match_confidence, which can differ.
+     * temp transaction. Null when there is none, e.g. for a document picked in the document search or
+     * a later partial booking: the temp transaction's own confidence belongs to its best match, which
+     * may be another document. book() stores a recalculated confidence in match_confidence, which can
+     * differ.
      *
      * @param TempTransaction $tempTransaction
      * @param Invoice|Creditmemo $document
@@ -199,9 +201,7 @@ class Booker
             ->addFieldToFilter('temp_transaction_id', $tempTransaction->getId())
             ->addFieldToFilter('document_id', $document->getId())
             ->getFirstItem();
-        $confidence = $matchConfidence->getId()
-            ? $matchConfidence->getConfidence()
-            : $tempTransaction->getMatchConfidence();
+        $confidence = $matchConfidence->getId() ? $matchConfidence->getConfidence() : null;
 
         return $confidence === null ? null : (float) $confidence;
     }
