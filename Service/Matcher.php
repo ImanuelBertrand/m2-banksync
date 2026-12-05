@@ -428,7 +428,7 @@ class Matcher
         $foundDocuments = 0;
         $processed = 0;
 
-        if (count($tempTransactions) == 0) {
+        if (count($tempTransactions) === 0) {
             return __('No transactions to match');
         }
 
