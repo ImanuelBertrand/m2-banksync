@@ -46,6 +46,8 @@ class MatcherTest extends TestCase
     /** @var array<int, array<int, mixed>> Calls the grid lookup's select received, as [method, ...args]. */
     private array $gridQuery = [];
 
+    private bool $startDateConfigured = true;
+
     protected function setUp(): void
     {
         $this->tempTransactionResource = $this->createMock(TempTransactionResource::class);
@@ -55,6 +57,7 @@ class MatcherTest extends TestCase
         $this->config = $this->createMock(Config::class);
         $this->config->method('getPaymentMethods')->willReturn([]);
         $this->config->method('getStartDate')->willReturn('2023-01-01');
+        $this->config->method('isStartDateConfigured')->willReturnCallback(fn(): bool => $this->startDateConfigured);
         $this->config->method('getDateThreshold')->willReturn(30.0);
     }
 
@@ -190,6 +193,9 @@ class MatcherTest extends TestCase
             ->method('create')->willReturn($creditmemos);
 
         $this->invoke($this->createMatcher(), 'getBaseDocumentCollection', $transaction);
+
+        // Canceled documents are excluded by their integer state, not by the string 'canceled'.
+        $this->assertContains(['state', ['neq' => 3]], $this->filters);
     }
 
     // -----------------------------------------------------------------------------------------
@@ -265,7 +271,19 @@ class MatcherTest extends TestCase
         $this->assertContains(['main_table.entity_id', ['in' => ['30151', '30152']]], $this->filters);
         $this->assertContains(['main_table.created_at', ['gteq' => '2023-01-01']], $this->filters);
         $this->assertContains(['main_table.created_at', ['lteq' => '2026-12-30 00:00:00']], $this->filters);
-        $this->assertContains(['state', ['neq' => 'canceled']], $this->filters);
+        $this->assertContains(['state', ['neq' => 3]], $this->filters);
+    }
+
+    public function testNoStartDateMeansNoNameLookup(): void
+    {
+        // Without one, getStartDate() falls back to 2000-01-01 and a name matches a payer's whole history.
+        $this->startDateConfigured = false;
+        $this->matching->expects($this->never())->method('getBillingNameCandidates');
+        $this->invoiceCollectionFactory->expects($this->never())->method('create');
+
+        $result = $this->invoke($this->createMatcher(), 'getDocumentsViaPayerName', $this->createTransaction('10.0000', 'FIRST LAST'));
+
+        $this->assertSame([], $result);
     }
 
     public function testNameCandidatesAreAddedToTheOtherStrategies(): void

@@ -84,8 +84,12 @@ class Matcher
             ? $this->invoiceCollectionFactory->create()
             : $this->creditmemoCollectionFactory->create();
 
+        // state is an integer column: the string 'canceled' compared as 0 and excluded nothing.
+        // Invoice::STATE_CANCELED and Creditmemo::STATE_CANCELED are both 3.
         $collection
-            ->addFieldToFilter('state', ['neq' => 'canceled']);
+            ->addFieldToFilter('state', ['neq' => $collection instanceof InvoiceCollection
+                ? Invoice::STATE_CANCELED
+                : Creditmemo::STATE_CANCELED]);
 
         $condition = $collection->getConnection()->quoteInto(
             'tt.document_id = main_table.entity_id and tt.document_type = ?',
@@ -260,7 +264,9 @@ class Matcher
      *
      * The grid table is the only place the billing name is a single, indexed column. The lookup is
      * an exact IN on that index; the document query after it is one by primary key. The start date
-     * keeps a common name from pulling in every document of every year as ids.
+     * keeps a common name from pulling in every document of every year as ids, so without one
+     * configured there is no lookup at all. A document missing from the grid (asynchronous grid
+     * indexing that has not run yet, or rows written around Magento) is not found by name.
      *
      * @param TempTransaction $tempTransaction
      * @return array
@@ -268,6 +274,9 @@ class Matcher
      */
     protected function getDocumentsViaPayerName(TempTransaction $tempTransaction): array
     {
+        if (!$this->config->isStartDateConfigured()) {
+            return [];
+        }
         $names = $this->matching->getBillingNameCandidates($tempTransaction->getPayerName());
         if ($names === []) {
             return [];

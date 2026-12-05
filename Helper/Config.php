@@ -98,6 +98,17 @@ class Config extends AbstractHelper
     }
 
     /**
+     * Whether a usable start date is set, rather than getStartDate() falling back to 2000-01-01.
+     *
+     * @return bool
+     */
+    public function isStartDateConfigured(): bool
+    {
+        $config = (string) $this->scopeConfig->getValue('banksync/matching/filter/start_date');
+        return trim($config) !== '' && strtotime($config) !== false;
+    }
+
+    /**
      * @return string
      */
     public function getStartDate(): string
