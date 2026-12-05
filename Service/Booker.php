@@ -266,9 +266,9 @@ class Booker
                         ->addFieldToFilter('temp_transaction_id', $documentTempTransactionId)
                         ->setOrder('confidence', 'DESC')
                         ->getFirstItem();
-                    $tempTransaction->setMatchConfidence($bestConfidence->getConfidence());
-                    $tempTransaction->setDirty(TempTransaction::DIRTY);
-                    $this->tempTransactionRepository->save($tempTransaction);
+                    $documentTempTransaction->setMatchConfidence($bestConfidence->getConfidence());
+                    $documentTempTransaction->setDirty(TempTransaction::DIRTY);
+                    $this->tempTransactionRepository->save($documentTempTransaction);
                 }
             }
 
