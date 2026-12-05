@@ -48,9 +48,11 @@ class MassBook extends Action
     public function execute()
     {
         $ids = $this->getIds();
-        # When IDs are selected, don't check the threshold (manual action).
-        # Otherwise, only autobook if the threshold is reached.
-        $minThreshold = $ids === [] ? null : 0;
+        // Selected rows are a manual decision: no threshold. Without a selection ("Book all green
+        // lines", which passes null), only matches at the acceptance threshold may be booked, which
+        // autoBook() applies for a null threshold. A minimum of 0 here would book every line with a
+        // single match, whatever its confidence.
+        $minThreshold = $ids === null || $ids === [] ? null : 0;
         $results = $this->booker->autoBook($ids, $minThreshold);
         $successCount = count($results['success']);
         $errorCount = count($results['error']);
