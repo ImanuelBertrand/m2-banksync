@@ -23,6 +23,22 @@
     },
     "require-dev": {
         "rector/rector": "^2.9.2",
-        "friendsofphp/php-cs-fixer": "^3.95.32"
+        "friendsofphp/php-cs-fixer": "^3.95.32",
+        "magento/framework": "^103.0.9",
+        "magento/module-sales": "^103.0.9",
+        "magento/module-customer": "^103.0.9",
+        "magento/module-reports": "^100.4.9",
+        "phpunit/phpunit": "^12.5"
+    },
+    "repositories": [{
+        "name": "mage-os",
+        "type": "composer",
+        "url": "https://mirror.mage-os.org/"
+    }],
+    "config": {
+        "platform": {
+            "php": "8.3.0"
+        },
+        "allow-plugins": false
     }
 }

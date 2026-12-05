@@ -1,6 +1,6 @@
 .idea
-composer.lock
 vendor
 .php-cs-fixer.cache
 composer.phar
 temp/
+.phpunit.cache

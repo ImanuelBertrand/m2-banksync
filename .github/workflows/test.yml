@@ -1,0 +1,36 @@
+name: Unit Tests
+
+on:
+  push:
+    branches:
+      - '**'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  phpunit:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Matches config.platform.php in composer.json: Magento 2.4.8 and PHPUnit 12 need 8.3.
+      - name: Setup PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.3'
+          # The ext-* the locked Magento packages require that are not always compiled in.
+          extensions: bcmath, curl, dom, fileinfo, ftp, gd, iconv, intl, mbstring, simplexml, sockets, sodium, xmlwriter, xsl
+          tools: composer
+          coverage: none
+
+      # Uncached on purpose: a cold install from the lock file takes about 12 s.
+      - name: Install dependencies
+        run: composer install --no-interaction --no-progress --no-scripts
+
+      - name: Run PHPUnit
+        run: vendor/bin/phpunit
