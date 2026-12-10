@@ -218,8 +218,8 @@ class TransactionListing extends AbstractDataProvider
     }
 
     /**
-     * Sort fields are not mapped like filter fields, so they need the table name too, once a filter has
-     * joined the sales tables.
+     * Sorting needs the table name too, once a filter has joined the sales tables. Qualified here rather
+     * than through the filter map, which a sort only reads when it is added: a filter could join after it.
      *
      * @param string $field
      * @param string $direction

@@ -35,6 +35,9 @@ class ListingColumnPrefixTest extends TestCase
     /** @var array<string, mixed> */
     private array $map = [];
 
+    /** @var string[] Aliases of the tables joined, in order. */
+    private array $joins = [];
+
     /**
      * @param class-string<AbstractDataProvider> $providerClass
      * @param class-string $collectionClass
@@ -46,7 +49,10 @@ class ListingColumnPrefixTest extends TestCase
         $connection->method('describeTable')->willReturn(array_fill_keys($mainColumns, []));
 
         $select = $this->createStub(Select::class);
-        $select->method('joinLeft')->willReturnSelf();
+        $select->method('joinLeft')->willReturnCallback(function (array $table) use ($select) {
+            $this->joins[] = array_key_first($table);
+            return $select;
+        });
         $select->method('where')->willReturnSelf();
 
         /** @var MockObject $collection */
@@ -89,13 +95,19 @@ class ListingColumnPrefixTest extends TestCase
                 TransactionListing::class,
                 TransactionCollection::class,
                 ['entity_id', 'status', 'created_at', 'amount'],
-                ['document', 'order_increment_id', 'customer_increment_id'],
+                [
+                    'document' => 'COALESCE(inv.increment_id, cm.increment_id)',
+                    'order_increment_id' => 'o.increment_id',
+                    'customer_increment_id' => 'cust.increment_id',
+                ],
+                ['inv', 'cm', 'o', 'cust'],
             ],
             'documents to choose from' => [
                 TempTransactionSearchDocumentListing::class,
                 InvoiceCollection::class,
                 ['entity_id', 'increment_id', 'created_at', 'grand_total'],
-                ['order_increment_id', 'customer_increment_id'],
+                ['order_increment_id' => 'o.increment_id', 'customer_increment_id' => 'cust.increment_id'],
+                ['o', 'cust'],
             ],
         ];
     }
@@ -106,10 +118,12 @@ class ListingColumnPrefixTest extends TestCase
         string $collectionClass,
         array $mainColumns,
         array $joinedFields,
+        array $joins,
     ): void {
         $provider = $this->createProvider($providerClass, $collectionClass, $mainColumns);
 
-        $provider->addFilter($this->filter($joinedFields[0], 'like', '%100%'));
+        $firstJoined = array_key_first($joinedFields);
+        $provider->addFilter($this->filter($firstJoined, 'like', '%100%'));
         foreach ($mainColumns as $column) {
             $provider->addFilter($this->filter($column));
             $provider->addOrder($column, 'ASC');
@@ -120,10 +134,10 @@ class ListingColumnPrefixTest extends TestCase
             array_column($this->orders, 0),
         );
         $this->assertSame(
-            [$joinedFields[0], ...array_map(fn(string $column): string => 'main_table.' . $column, $mainColumns)],
+            [$firstJoined, ...array_map(fn(string $column): string => 'main_table.' . $column, $mainColumns)],
             array_column($this->filters, 0),
         );
-        $this->assertArrayHasKey($joinedFields[0], $this->map);
+        $this->assertSame($joinedFields[$firstJoined], (string) $this->map[$firstJoined]);
     }
 
     #[DataProvider('providerCases')]
@@ -132,6 +146,7 @@ class ListingColumnPrefixTest extends TestCase
         string $collectionClass,
         array $mainColumns,
         array $joinedFields,
+        array $joins,
     ): void {
         $provider = $this->createProvider($providerClass, $collectionClass, $mainColumns);
 
@@ -150,14 +165,17 @@ class ListingColumnPrefixTest extends TestCase
         string $collectionClass,
         array $mainColumns,
         array $joinedFields,
+        array $joins,
     ): void {
         $provider = $this->createProvider($providerClass, $collectionClass, $mainColumns);
 
-        foreach ($joinedFields as $field) {
+        foreach (array_keys($joinedFields) as $field) {
             $provider->addFilter($this->filter($field, 'like', '%7%'));
         }
 
-        $this->assertSame($joinedFields, array_keys($this->map));
-        $this->assertSame($joinedFields, array_column($this->filters, 0));
+        $this->assertSame($joinedFields, array_map('strval', $this->map));
+        $this->assertSame(array_keys($joinedFields), array_column($this->filters, 0));
+        // Joined once however many joined fields are filtered: a second join of an alias is an SQL error
+        $this->assertSame($joins, $this->joins);
     }
 }
