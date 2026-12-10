@@ -65,7 +65,7 @@ class ListingFilterSqlTest extends TestCase
      * Columns of the Magento tables that matter here, shared names included. The module's own tables are
      * read from etc/db_schema.xml.
      */
-    private const SALES_COLUMNS = [
+    private const array SALES_COLUMNS = [
         'sales_invoice' => ['entity_id', 'order_id', 'increment_id', 'state', 'grand_total', 'created_at', 'is_banksynced'],
         'sales_creditmemo' => ['entity_id', 'order_id', 'increment_id', 'state', 'grand_total', 'created_at'],
     ];
@@ -115,7 +115,7 @@ class ListingFilterSqlTest extends TestCase
         $schema = simplexml_load_file(dirname(__DIR__, 4) . '/etc/db_schema.xml');
         $columns = self::SALES_COLUMNS;
         foreach (['banksync_transaction', 'banksync_temp_transaction'] as $table) {
-            $columns[$table] = array_map('strval', $schema->xpath("//table[@name='$table']/column/@name"));
+            $columns[$table] = array_map(strval(...), $schema->xpath("//table[@name='$table']/column/@name"));
         }
         ListingFilterSqlTestColumns::$columns = $columns;
     }
@@ -130,12 +130,12 @@ class ListingFilterSqlTest extends TestCase
         $resource->method('getTable')->willReturnArgument(0);
         $resource->method('getIdFieldName')->willReturn('entity_id');
 
-        $collection = (new ReflectionClass($collectionClass))->newInstanceWithoutConstructor();
+        $collection = new ReflectionClass($collectionClass)->newInstanceWithoutConstructor();
         foreach (['_conn' => $this->connection, '_resource' => $resource, '_map' => null, '_orders' => []] as $name => $value) {
             $property = new ReflectionProperty($collection, $name);
             $property->setValue($collection, $value);
         }
-        (new ReflectionProperty($collection, '_select'))
+        new ReflectionProperty($collection, '_select')
             ->setValue($collection, $this->connection->select()->from(['main_table' => $mainTable]));
 
         return $collection;
@@ -146,11 +146,11 @@ class ListingFilterSqlTest extends TestCase
      */
     private function createProvider(string $providerClass, AbstractDb $collection): AbstractDataProvider
     {
-        $provider = (new ReflectionClass($providerClass))->newInstanceWithoutConstructor();
-        (new ReflectionProperty(AbstractDataProvider::class, 'collection'))->setValue($provider, $collection);
+        $provider = new ReflectionClass($providerClass)->newInstanceWithoutConstructor();
+        new ReflectionProperty(AbstractDataProvider::class, 'collection')->setValue($provider, $collection);
         foreach (['documentsJoined', 'documentCountJoined', 'ordersJoined'] as $flag) {
             if (property_exists($provider, $flag)) {
-                (new ReflectionProperty($provider, $flag))->setValue($provider, false);
+                new ReflectionProperty($provider, $flag)->setValue($provider, false);
             }
         }
         return $provider;
@@ -158,12 +158,12 @@ class ListingFilterSqlTest extends TestCase
 
     private function filter(string $field, string $type, mixed $value): Filter
     {
-        return (new Filter())->setField($field)->setConditionType($type)->setValue($value);
+        return new Filter()->setField($field)->setConditionType($type)->setValue($value);
     }
 
     private function sql(AbstractDb $collection): string
     {
-        (new ReflectionMethod($collection, '_renderOrders'))->invoke($collection);
+        new ReflectionMethod($collection, '_renderOrders')->invoke($collection);
         return trim(preg_replace('/\s+/', ' ', (string) $collection->getSelect()));
     }
 
@@ -385,8 +385,8 @@ class ListingFilterSqlTest extends TestCase
      */
     private function buildDetailsCollection(AbstractDataProvider $provider, InvoiceCollection $collection): void
     {
-        $transaction = (new ReflectionClass(TempTransaction::class))->newInstanceWithoutConstructor();
-        (new ReflectionProperty($transaction, '_idFieldName'))->setValue($transaction, 'entity_id');
+        $transaction = new ReflectionClass(TempTransaction::class)->newInstanceWithoutConstructor();
+        new ReflectionProperty($transaction, '_idFieldName')->setValue($transaction, 'entity_id');
         $transaction->setData(['entity_id' => 7, 'amount' => '49.9000']);
         $repository = $this->createStub(TempTransactionRepository::class);
         $repository->method('getById')->willReturn($transaction);
@@ -413,9 +413,9 @@ class ListingFilterSqlTest extends TestCase
             'matchConfidenceResource' => $confidenceResource,
             'invoiceCollectionFactory' => $invoiceFactory,
         ] as $name => $value) {
-            (new ReflectionProperty($provider, $name))->setValue($provider, $value);
+            new ReflectionProperty($provider, $name)->setValue($provider, $value);
         }
-        (new ReflectionMethod($provider, 'createCollection'))->invoke($provider);
+        new ReflectionMethod($provider, 'createCollection')->invoke($provider);
     }
 
     // -----------------------------------------------------------------------------------------
@@ -438,7 +438,7 @@ class ListingFilterSqlTest extends TestCase
     {
         $root = dirname(__DIR__, 4);
         $schema = simplexml_load_file($root . '/etc/db_schema.xml');
-        $tableColumns = array_map('strval', $schema->xpath("//table[@name='$table']/column/@name"));
+        $tableColumns = array_map(strval(...), $schema->xpath("//table[@name='$table']/column/@name"));
         $this->assertNotEmpty($tableColumns);
 
         $listing = simplexml_load_file($root . "/view/adminhtml/ui_component/$grid.xml");
