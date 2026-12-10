@@ -92,7 +92,7 @@
             "updated_at": true
         },
         "index": {
-            "BNKSNC_TMPTRNSCTN_CONFIDENCE_TMPTRNSCTN_ID_CONFIDENCE_DOC_ID": true
+            "IDX_12BDD2F8576E0B4E2CF06EEF2F4679AB": true
         },
         "constraint": {
             "PRIMARY": true,
