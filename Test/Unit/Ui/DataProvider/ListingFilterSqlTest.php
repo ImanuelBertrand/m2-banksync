@@ -294,17 +294,17 @@ class ListingFilterSqlTest extends TestCase
 
         $provider->addFilter($this->filter('document_name', 'like', '%Acme%'));
 
-        $candidates = fn(string $table): string => "SELECT 1 FROM `banksync_temptransaction_confidence` AS `c`"
-            . " INNER JOIN `$table` AS `d` ON d.entity_id = c.document_id"
-            . " WHERE (c.temp_transaction_id = main_table.entity_id)"
-            . " AND (c.confidence = ((SELECT MAX(best.confidence) FROM `banksync_temptransaction_confidence` AS `best`"
-            . " WHERE (best.temp_transaction_id = c.temp_transaction_id))))"
+        // The best candidate as getData() orders them: highest confidence, then newest document
+        $bestDocument = fn(string $table): string => "SELECT 1 FROM `$table` AS `d`"
+            . " WHERE (d.entity_id = ((SELECT `best`.`document_id` FROM `banksync_temptransaction_confidence` AS `best`"
+            . " WHERE (best.temp_transaction_id = main_table.entity_id)"
+            . " ORDER BY `best`.`confidence` DESC, `best`.`document_id` DESC LIMIT 1)))"
             . ' AND (' . $this->orderNames('d.order_id', '%Acme%') . ')';
         $this->assertSame(
             "SELECT `main_table`.* FROM `banksync_temp_transaction` AS `main_table`"
-            . " WHERE ((main_table.amount > 0 AND EXISTS (" . $candidates('sales_invoice') . "))"
+            . " WHERE ((main_table.amount > 0 AND EXISTS (" . $bestDocument('sales_invoice') . "))"
             // A transaction without an amount is a refund, as TempTransaction::getDocumentType() has it
-            . " OR (COALESCE(main_table.amount, 0) <= 0 AND EXISTS (" . $candidates('sales_creditmemo') . ")))",
+            . " OR (COALESCE(main_table.amount, 0) <= 0 AND EXISTS (" . $bestDocument('sales_creditmemo') . ")))",
             $this->sql($collection),
         );
     }

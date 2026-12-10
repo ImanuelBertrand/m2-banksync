@@ -74,19 +74,21 @@ class TempTransactionListing extends AbstractDataProvider
         $acceptanceThreshold = $this->config->getAcceptConfidenceThreshold();
         $absoluteThreshold = $this->config->getAbsoluteConfidenceThreshold();
 
+        // Best first, the same order as the name filter's: equal confidences by the newest document
         $allConfidences = $this->matchConfidenceCollectionFactory->create()
-            ->addFieldToFilter('temp_transaction_id', ['in' => array_column($data['items'], 'entity_id')]);
+            ->addFieldToFilter('temp_transaction_id', ['in' => array_column($data['items'], 'entity_id')])
+            ->setOrder('confidence', 'DESC')
+            ->setOrder('document_id', 'DESC');
 
         foreach ($data['items'] as &$item) {
             /** @var TempTransaction $tempTransaction */
             $tempTransaction = $this->collection->getItemById($item['entity_id']);
             $matches = $allConfidences->getItemsByColumnValue('temp_transaction_id', $item['entity_id']);
-            usort($matches, fn($b, $a) => $a->getConfidence() <=> $b->getConfidence());
 
             $confidentMatches = array_filter($matches, fn($m) => $m->getConfidence() >= $acceptanceThreshold);
             $absoluteMatches = array_filter($matches, fn($m) => $m->getConfidence() >= $absoluteThreshold);
 
-            $item['document_type'] = $item['amount'] > 0 ? 'invoice' : 'creditmemo';
+            $item['document_type'] = $tempTransaction->getDocumentType();
             $matchCount = count($matches);
             $item['document_count'] = $matchCount;
             if ($matchCount <= 0) {
@@ -146,7 +148,7 @@ class TempTransactionListing extends AbstractDataProvider
 
                     // For use in plugins
                     $item['document_id'] = $document->getId();
-                    $item['document_type'] = $item['amount'] > 0 ? 'invoice' : 'creditmemo';
+                    $item['document_type'] = $tempTransaction->getDocumentType();
                     $item['amount_raw'] = $tempTransaction->getAmount();
                     $item['document_amount_raw'] = $document->getGrandTotal();
                 } catch (Exception $e) {
@@ -207,8 +209,9 @@ class TempTransactionListing extends AbstractDataProvider
     }
 
     /**
-     * Transactions whose best candidate's order has that name. The grid shows the name of the candidate with
-     * the highest confidence, so only that one is searched; on a tie, each of the tied ones.
+     * Transactions whose best candidate's order has that name. The grid shows the name of the candidate
+     * getData() lists first, the highest confidence and, among equal ones, the newest document: the same
+     * candidate is searched here.
      *
      * A positive amount pays an invoice, any other (no amount included) refunds a credit memo, as in
      * TempTransaction::getDocumentType().
@@ -216,19 +219,18 @@ class TempTransactionListing extends AbstractDataProvider
     protected function addDocumentNameFilter(Filter $filter): void
     {
         $connection = $this->collection->getConnection();
-        $confidenceTable = $this->collection->getTable('banksync_temptransaction_confidence');
-        $bestConfidence = $connection->select()
-            ->from(['best' => $confidenceTable], [new Zend_Db_Expr('MAX(best.confidence)')])
-            ->where('best.temp_transaction_id = c.temp_transaction_id');
+        $bestDocumentId = $connection->select()
+            ->from(['best' => $this->collection->getTable('banksync_temptransaction_confidence')], ['document_id'])
+            ->where('best.temp_transaction_id = main_table.entity_id')
+            ->order(['best.confidence DESC', 'best.document_id DESC'])
+            ->limit(1);
         $exists = [];
         foreach (['sales_invoice' => 'main_table.amount > 0', 'sales_creditmemo' => 'COALESCE(main_table.amount, 0) <= 0'] as $table => $type) {
-            $candidates = $connection->select()
-                ->from(['c' => $confidenceTable], [new Zend_Db_Expr('1')])
-                ->join(['d' => $this->collection->getTable($table)], 'd.entity_id = c.document_id', [])
-                ->where('c.temp_transaction_id = main_table.entity_id')
-                ->where('c.confidence = (?)', $bestConfidence)
+            $bestDocument = $connection->select()
+                ->from(['d' => $this->collection->getTable($table)], [new Zend_Db_Expr('1')])
+                ->where('d.entity_id = (?)', $bestDocumentId)
                 ->where('EXISTS (?)', $this->getMatchingOrderNames($filter, 'd.order_id'));
-            $exists[] = $type . ' AND EXISTS (' . $candidates . ')';
+            $exists[] = $type . ' AND EXISTS (' . $bestDocument . ')';
         }
         $this->collection->getSelect()->where('(' . implode(') OR (', $exists) . ')');
     }

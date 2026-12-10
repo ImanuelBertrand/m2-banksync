@@ -91,6 +91,9 @@
             "created_at": true,
             "updated_at": true
         },
+        "index": {
+            "BNKSNC_TMPTRNSCTN_CONFIDENCE_TMPTRNSCTN_ID_CONFIDENCE_DOC_ID": true
+        },
         "constraint": {
             "PRIMARY": true,
             "FK_FF9AB1298262BD318F5C3F452C851794": true,

@@ -22,6 +22,9 @@ class Display extends AbstractHelper
     }
 
     /**
+     * The order's customer name and its addresses' names and companies. A virtual order has no shipping
+     * address.
+     *
      * @param Order $order
      * @return string
      */
@@ -33,10 +36,10 @@ class Display extends AbstractHelper
             '<br>',
             array_filter(array_unique([
                 trim(($order->getCustomerFirstName() ?? "") . ' ' . ($order->getCustomerLastname() ?? "")),
-                trim(($billing->getFirstname() ?? "") . ' ' . ($billing->getLastname() ?? "")),
-                trim($billing->getCompany() ?? ""),
-                trim(($shipping->getFirstname() ?? "") . ' ' . ($shipping->getLastname() ?? "")),
-                trim($shipping->getCompany() ?? ""),
+                trim(($billing?->getFirstname() ?? "") . ' ' . ($billing?->getLastname() ?? "")),
+                trim($billing?->getCompany() ?? ""),
+                trim(($shipping?->getFirstname() ?? "") . ' ' . ($shipping?->getLastname() ?? "")),
+                trim($shipping?->getCompany() ?? ""),
             ])),
         );
     }

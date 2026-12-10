@@ -117,6 +117,13 @@
             <column name="temp_transaction_id"/>
             <column name="document_id"/>
         </constraint>
+        <!-- A transaction's best candidate: highest confidence, then newest document, read from the index
+             alone (Transactions to book, name filter) -->
+        <index referenceId="BNKSNC_TMPTRNSCTN_CONFIDENCE_TMPTRNSCTN_ID_CONFIDENCE_DOC_ID" indexType="btree">
+            <column name="temp_transaction_id"/>
+            <column name="confidence"/>
+            <column name="document_id"/>
+        </index>
     </table>
     <table name="banksync_csv_format">
         <column xsi:type="int" name="entity_id" unsigned="true" nullable="false" identity="true" comment="Entity ID"/>
