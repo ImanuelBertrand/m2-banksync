@@ -18,7 +18,7 @@ use Zend_Db_Expr;
 
 class TransactionListing extends AbstractDataProvider
 {
-    use OrderAddressNameFilter;
+    use OrderNameFilter;
 
     public function __construct(
         $name,
@@ -178,7 +178,7 @@ class TransactionListing extends AbstractDataProvider
     protected function addDocumentNameFilter(Filter $filter): void
     {
         $this->joinDocuments();
-        $this->collection->getSelect()->where('EXISTS (?)', $this->getMatchingAddresses($filter, 'o.entity_id'));
+        $this->collection->getSelect()->where('EXISTS (?)', $this->getMatchingOrderNames($filter, 'o.entity_id'));
     }
 
     /**

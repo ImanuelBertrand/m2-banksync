@@ -23,7 +23,7 @@ use Zend_Db_Expr;
 
 class TempTransactionListing extends AbstractDataProvider
 {
-    use OrderAddressNameFilter;
+    use OrderNameFilter;
 
     public function __construct(
         $name,
@@ -207,19 +207,27 @@ class TempTransactionListing extends AbstractDataProvider
     }
 
     /**
-     * Transactions with a candidate document whose order has an address of that name. A positive amount
-     * pays an invoice, any other refunds a credit memo, as in TempTransaction::getDocumentType().
+     * Transactions whose best candidate's order has that name. The grid shows the name of the candidate with
+     * the highest confidence, so only that one is searched; on a tie, each of the tied ones.
+     *
+     * A positive amount pays an invoice, any other (no amount included) refunds a credit memo, as in
+     * TempTransaction::getDocumentType().
      */
     protected function addDocumentNameFilter(Filter $filter): void
     {
         $connection = $this->collection->getConnection();
+        $confidenceTable = $this->collection->getTable('banksync_temptransaction_confidence');
+        $bestConfidence = $connection->select()
+            ->from(['best' => $confidenceTable], [new Zend_Db_Expr('MAX(best.confidence)')])
+            ->where('best.temp_transaction_id = c.temp_transaction_id');
         $exists = [];
-        foreach (['sales_invoice' => 'main_table.amount > 0', 'sales_creditmemo' => 'main_table.amount <= 0'] as $table => $type) {
+        foreach (['sales_invoice' => 'main_table.amount > 0', 'sales_creditmemo' => 'COALESCE(main_table.amount, 0) <= 0'] as $table => $type) {
             $candidates = $connection->select()
-                ->from(['c' => $this->collection->getTable('banksync_temptransaction_confidence')], [new Zend_Db_Expr('1')])
+                ->from(['c' => $confidenceTable], [new Zend_Db_Expr('1')])
                 ->join(['d' => $this->collection->getTable($table)], 'd.entity_id = c.document_id', [])
                 ->where('c.temp_transaction_id = main_table.entity_id')
-                ->where('EXISTS (?)', $this->getMatchingAddresses($filter, 'd.order_id'));
+                ->where('c.confidence = (?)', $bestConfidence)
+                ->where('EXISTS (?)', $this->getMatchingOrderNames($filter, 'd.order_id'));
             $exists[] = $type . ' AND EXISTS (' . $candidates . ')';
         }
         $this->collection->getSelect()->where('(' . implode(') OR (', $exists) . ')');

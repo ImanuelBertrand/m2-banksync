@@ -4,13 +4,19 @@ declare(strict_types=1);
 
 namespace Ibertrand\BankSync\Test\Unit\Ui\DataProvider;
 
+use Ibertrand\BankSync\Model\ResourceModel\MatchConfidence;
+use Ibertrand\BankSync\Model\ResourceModel\MatchConfidence\Collection as MatchConfidenceCollection;
+use Ibertrand\BankSync\Model\ResourceModel\MatchConfidence\CollectionFactory as MatchConfidenceCollectionFactory;
 use Ibertrand\BankSync\Model\ResourceModel\TempTransaction\Collection as TempTransactionCollection;
 use Ibertrand\BankSync\Model\ResourceModel\Transaction\Collection as TransactionCollection;
+use Ibertrand\BankSync\Model\TempTransaction;
+use Ibertrand\BankSync\Model\TempTransactionRepository;
 use Ibertrand\BankSync\Ui\DataProvider\TempTransactionDetailsListing;
 use Ibertrand\BankSync\Ui\DataProvider\TempTransactionListing;
 use Ibertrand\BankSync\Ui\DataProvider\TempTransactionSearchDocumentListing;
 use Ibertrand\BankSync\Ui\DataProvider\TransactionListing;
 use Magento\Framework\Api\Filter;
+use Magento\Framework\App\Request\Http;
 use Magento\Framework\Data\Collection\AbstractDb;
 use Magento\Framework\DB\Adapter\Pdo\Mysql;
 use Magento\Framework\DB\LoggerInterface;
@@ -35,8 +41,10 @@ use Magento\Framework\Stdlib\DateTime;
 use Magento\Framework\Stdlib\StringUtils;
 use Magento\Sales\Model\ResourceModel\Order\Creditmemo\Collection as CreditmemoCollection;
 use Magento\Sales\Model\ResourceModel\Order\Invoice\Collection as InvoiceCollection;
+use Magento\Sales\Model\ResourceModel\Order\Invoice\CollectionFactory as InvoiceCollectionFactory;
 use Magento\Ui\DataProvider\AbstractDataProvider;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
 use ReflectionMethod;
@@ -53,10 +61,11 @@ use ReflectionProperty;
 #[AllowMockObjectsWithoutExpectations]
 class ListingFilterSqlTest extends TestCase
 {
-    /** Columns of the real tables that matter here: shared names included. */
-    private const COLUMNS = [
-        'banksync_transaction' => ['entity_id', 'status', 'created_at', 'updated_at', 'amount', 'document_type', 'document_id'],
-        'banksync_temp_transaction' => ['entity_id', 'amount', 'payer_name', 'created_at', 'updated_at', 'match_confidence'],
+    /**
+     * Columns of the Magento tables that matter here, shared names included. The module's own tables are
+     * read from etc/db_schema.xml.
+     */
+    private const SALES_COLUMNS = [
         'sales_invoice' => ['entity_id', 'order_id', 'increment_id', 'state', 'grand_total', 'created_at', 'is_banksynced'],
         'sales_creditmemo' => ['entity_id', 'order_id', 'increment_id', 'state', 'grand_total', 'created_at'],
     ];
@@ -103,7 +112,12 @@ class ListingFilterSqlTest extends TestCase
                 return array_fill_keys(ListingFilterSqlTestColumns::get($tableName), []);
             }
         };
-        ListingFilterSqlTestColumns::$columns = self::COLUMNS;
+        $schema = simplexml_load_file(dirname(__DIR__, 4) . '/etc/db_schema.xml');
+        $columns = self::SALES_COLUMNS;
+        foreach (['banksync_transaction', 'banksync_temp_transaction'] as $table) {
+            $columns[$table] = array_map('strval', $schema->xpath("//table[@name='$table']/column/@name"));
+        }
+        ListingFilterSqlTestColumns::$columns = $columns;
     }
 
     /**
@@ -153,6 +167,19 @@ class ListingFilterSqlTest extends TestCase
         return trim(preg_replace('/\s+/', ' ', (string) $collection->getSelect()));
     }
 
+    /**
+     * The EXISTS the name filters add: the order's customer name, or an address's "first last" or company
+     */
+    private function orderNames(string $orderId, string $like): string
+    {
+        return "EXISTS ((SELECT 1 FROM `sales_order` AS `n_o`"
+            . " LEFT JOIN `sales_order_address` AS `n_a` ON n_a.parent_id = n_o.entity_id"
+            . " WHERE (n_o.entity_id = $orderId)"
+            . " AND (CONCAT_WS(' ', n_o.customer_firstname, n_o.customer_lastname) LIKE '$like'"
+            . " OR CONCAT_WS(' ', n_a.firstname, n_a.lastname) LIKE '$like'"
+            . " OR n_a.company LIKE '$like')))";
+    }
+
     // -----------------------------------------------------------------------------------------
     // Booked transactions
     // -----------------------------------------------------------------------------------------
@@ -189,20 +216,51 @@ class ListingFilterSqlTest extends TestCase
         );
     }
 
-    public function testTransactionNameFilterMatchesAnyOrderAddressThroughExists(): void
+    public function testTransactionNameFilterMatchesTheNamesAsShown(): void
     {
         $collection = $this->createCollection(TransactionCollection::class, 'banksync_transaction');
         $provider = $this->createProvider(TransactionListing::class, $collection);
 
-        $provider->addFilter($this->filter('document_name', 'like', '%Müller%'));
+        // A full name, as the grid shows it
+        $provider->addFilter($this->filter('document_name', 'like', '%Anna Müller%'));
         $provider->addFilter($this->filter('order_increment_id', 'like', '%200%'));
 
         $sql = $this->sql($collection);
         $this->assertSame(1, substr_count($sql, 'AS `o`'), 'The order is joined once');
         $this->assertStringContainsString(
-            "WHERE (EXISTS ((SELECT 1 FROM `sales_order_address` AS `a` WHERE (a.parent_id = o.entity_id)"
-            . " AND (a.firstname LIKE '%Müller%' OR a.lastname LIKE '%Müller%' OR a.company LIKE '%Müller%'))))",
+            'WHERE (' . $this->orderNames('o.entity_id', '%Anna Müller%') . ') AND (o.increment_id',
             $sql,
+        );
+    }
+
+    public function testTextFilterValuesAreQuotedOnce(): void
+    {
+        $collection = $this->createCollection(TransactionCollection::class, 'banksync_transaction');
+        $provider = $this->createProvider(TransactionListing::class, $collection);
+
+        // What the text filter sends for "a_b": the wildcard escaped for LIKE
+        $provider->addFilter($this->filter('document_name', 'like', '%a\\_b%'));
+        $provider->addFilter($this->filter('payer_name', 'like', "%O'Brien%"));
+
+        $sql = $this->sql($collection);
+        $this->assertStringContainsString("n_a.company LIKE '%a\\\\_b%'", $sql);
+        $this->assertStringContainsString("`main_table`.`payer_name` LIKE '%O\\'Brien%'", $sql);
+    }
+
+    public function testCountQueryKeepsTheJoinsAndConditions(): void
+    {
+        $collection = $this->createCollection(TransactionCollection::class, 'banksync_transaction');
+        $provider = $this->createProvider(TransactionListing::class, $collection);
+
+        $provider->addFilter($this->filter('document_name', 'like', '%Acme%'));
+        $provider->addFilter($this->filter('status', 'eq', 'booked'));
+        $provider->addOrder('created_at', 'DESC');
+
+        $count = trim(preg_replace('/\s+/', ' ', (string) $collection->getSelectCountSql()));
+        $this->assertStringStartsWith('SELECT COUNT(*) FROM `banksync_transaction` AS `main_table` LEFT JOIN `sales_invoice` AS `inv`', $count);
+        $this->assertStringEndsWith(
+            'WHERE (' . $this->orderNames('o.entity_id', '%Acme%') . ") AND (`main_table`.`status` = 'booked')",
+            $count,
         );
     }
 
@@ -229,7 +287,7 @@ class ListingFilterSqlTest extends TestCase
         );
     }
 
-    public function testTempTransactionNameFilterLooksAtCandidatesOfTheTransactionsDocumentType(): void
+    public function testTempTransactionNameFilterLooksAtTheBestCandidatesOfTheTransactionsDocumentType(): void
     {
         $collection = $this->createCollection(TempTransactionCollection::class, 'banksync_temp_transaction');
         $provider = $this->createProvider(TempTransactionListing::class, $collection);
@@ -239,12 +297,14 @@ class ListingFilterSqlTest extends TestCase
         $candidates = fn(string $table): string => "SELECT 1 FROM `banksync_temptransaction_confidence` AS `c`"
             . " INNER JOIN `$table` AS `d` ON d.entity_id = c.document_id"
             . " WHERE (c.temp_transaction_id = main_table.entity_id)"
-            . " AND (EXISTS ((SELECT 1 FROM `sales_order_address` AS `a` WHERE (a.parent_id = d.order_id)"
-            . " AND (a.firstname LIKE '%Acme%' OR a.lastname LIKE '%Acme%' OR a.company LIKE '%Acme%'))))";
+            . " AND (c.confidence = ((SELECT MAX(best.confidence) FROM `banksync_temptransaction_confidence` AS `best`"
+            . " WHERE (best.temp_transaction_id = c.temp_transaction_id))))"
+            . ' AND (' . $this->orderNames('d.order_id', '%Acme%') . ')';
         $this->assertSame(
             "SELECT `main_table`.* FROM `banksync_temp_transaction` AS `main_table`"
             . " WHERE ((main_table.amount > 0 AND EXISTS (" . $candidates('sales_invoice') . "))"
-            . " OR (main_table.amount <= 0 AND EXISTS (" . $candidates('sales_creditmemo') . ")))",
+            // A transaction without an amount is a refund, as TempTransaction::getDocumentType() has it
+            . " OR (COALESCE(main_table.amount, 0) <= 0 AND EXISTS (" . $candidates('sales_creditmemo') . ")))",
             $this->sql($collection),
         );
     }
@@ -277,8 +337,7 @@ class ListingFilterSqlTest extends TestCase
             . " AND (`main_table`.`grand_total` >= '10')"
             . " AND (`main_table`.`created_at` >= '2026-01-01')"
             . " AND (`main_table`.`is_banksynced` = '0')"
-            . " AND (EXISTS ((SELECT 1 FROM `sales_order_address` AS `a` WHERE (a.parent_id = main_table.order_id)"
-            . " AND (a.firstname LIKE '%Acme%' OR a.lastname LIKE '%Acme%' OR a.company LIKE '%Acme%'))))"
+            . ' AND (' . $this->orderNames('main_table.order_id', '%Acme%') . ')'
             . " ORDER BY main_table.increment_id ASC",
             $this->sql($collection),
         );
@@ -290,24 +349,109 @@ class ListingFilterSqlTest extends TestCase
         $provider = $this->createProvider(TempTransactionSearchDocumentListing::class, $collection);
 
         $provider->addFilter($this->filter('is_banksynced', 'eq', '1'));
+        $provider->addFilter($this->filter('is_banksynced', 'eq', '0'));
 
-        $this->assertStringEndsWith(" WHERE (0 = '1')", $this->sql($collection));
+        $this->assertStringEndsWith(" WHERE (0 = '1') AND (0 = '0')", $this->sql($collection));
     }
 
     public function testCandidateConfidenceFiltersAndSortsOnTheJoinedMatch(): void
     {
         $collection = $this->createCollection(InvoiceCollection::class, 'sales_invoice');
-        $collection->join(['t_mc' => 'banksync_temptransaction_confidence'], 'main_table.entity_id = t_mc.document_id', ['match_confidence' => 't_mc.confidence']);
         $provider = $this->createProvider(TempTransactionDetailsListing::class, $collection);
+        $this->buildDetailsCollection($provider, $collection);
 
         $provider->addFilter($this->filter('match_confidence_text', 'gteq', '100'));
         $provider->addFilter($this->filter('order_increment_id', 'like', '%200%'));
         $provider->addOrder('match_confidence_text', 'DESC');
         $provider->addOrder('created_at', 'DESC');
 
-        $sql = $this->sql($collection);
-        $this->assertStringContainsString("WHERE (`t_mc`.`confidence` >= '100') AND (o.increment_id LIKE '%200%')", $sql);
-        $this->assertStringEndsWith('ORDER BY match_confidence DESC, main_table.created_at DESC', $sql);
+        $this->assertSame(
+            "SELECT `main_table`.*, `t_mc`.`confidence` AS `match_confidence` FROM `sales_invoice` AS `main_table`"
+            . " INNER JOIN `banksync_temptransaction_confidence` AS `t_mc`"
+            . " ON main_table.entity_id = t_mc.document_id AND t_mc.temp_transaction_id = 7"
+            . " LEFT JOIN `sales_order` AS `o` ON o.entity_id = main_table.order_id"
+            . " LEFT JOIN `customer_entity` AS `cust` ON cust.entity_id = o.customer_id"
+            . " WHERE (`main_table`.`entity_id` IN(5, 6))"
+            . " AND (`t_mc`.`confidence` >= '100')"
+            . " AND (o.increment_id LIKE '%200%')"
+            . ' ORDER BY t_mc.confidence DESC, match_confidence DESC, main_table.created_at DESC',
+            $this->sql($collection),
+        );
+    }
+
+    /**
+     * Runs the details listing's own createCollection() on the given collection, for transaction 7 with
+     * candidates 5 and 6
+     */
+    private function buildDetailsCollection(AbstractDataProvider $provider, InvoiceCollection $collection): void
+    {
+        $transaction = (new ReflectionClass(TempTransaction::class))->newInstanceWithoutConstructor();
+        (new ReflectionProperty($transaction, '_idFieldName'))->setValue($transaction, 'entity_id');
+        $transaction->setData(['entity_id' => 7, 'amount' => '49.9000']);
+        $repository = $this->createStub(TempTransactionRepository::class);
+        $repository->method('getById')->willReturn($transaction);
+
+        $request = $this->createStub(Http::class);
+        $request->method('getParam')->willReturn('7');
+
+        $confidences = $this->createStub(MatchConfidenceCollection::class);
+        $confidences->method('addFieldToFilter')->willReturnSelf();
+        $confidences->method('getColumnValues')->willReturn([5, 6]);
+        $confidenceFactory = $this->createStub(MatchConfidenceCollectionFactory::class);
+        $confidenceFactory->method('create')->willReturn($confidences);
+
+        $confidenceResource = $this->createStub(MatchConfidence::class);
+        $confidenceResource->method('getMainTable')->willReturn('banksync_temptransaction_confidence');
+
+        $invoiceFactory = $this->createStub(InvoiceCollectionFactory::class);
+        $invoiceFactory->method('create')->willReturn($collection);
+
+        foreach ([
+            'tempTransactionRepository' => $repository,
+            'request' => $request,
+            'matchConfidenceCollectionFactory' => $confidenceFactory,
+            'matchConfidenceResource' => $confidenceResource,
+            'invoiceCollectionFactory' => $invoiceFactory,
+        ] as $name => $value) {
+            (new ReflectionProperty($provider, $name))->setValue($provider, $value);
+        }
+        (new ReflectionMethod($provider, 'createCollection'))->invoke($provider);
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Grid definitions
+    // -----------------------------------------------------------------------------------------
+
+    public static function gridProvider(): array
+    {
+        return [
+            'booked transactions' => ['transaction_listing', 'banksync_transaction'],
+            'transactions to book' => ['temptransaction_listing', 'banksync_temp_transaction'],
+        ];
+    }
+
+    /**
+     * A sortable column is sorted by in SQL, so it must be a column of the table: a computed one cannot be
+     */
+    #[DataProvider('gridProvider')]
+    public function testEverySortableColumnIsATableColumn(string $grid, string $table): void
+    {
+        $root = dirname(__DIR__, 4);
+        $schema = simplexml_load_file($root . '/etc/db_schema.xml');
+        $tableColumns = array_map('strval', $schema->xpath("//table[@name='$table']/column/@name"));
+        $this->assertNotEmpty($tableColumns);
+
+        $listing = simplexml_load_file($root . "/view/adminhtml/ui_component/$grid.xml");
+        $this->assertSame([], $listing->xpath('//columns/settings/childDefaults'), 'Sorting is set per column');
+        $sortable = [];
+        foreach ($listing->xpath('//columns/column') as $column) {
+            if ((string) $column->settings->sortable !== 'false') {
+                $sortable[] = (string) $column['name'];
+            }
+        }
+
+        $this->assertNotEmpty($sortable);
+        $this->assertSame([], array_values(array_diff($sortable, $tableColumns)));
     }
 }
 

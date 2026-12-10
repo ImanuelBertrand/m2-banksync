@@ -118,6 +118,7 @@
         <column name="document_name" sortOrder="40">
             <settings>
                 <filter>text</filter>
+                <sortable>false</sortable>
                 <label translate="true">Order Customer Name</label>
                 <bodyTmpl>ui/grid/cells/html</bodyTmpl>
             </settings>

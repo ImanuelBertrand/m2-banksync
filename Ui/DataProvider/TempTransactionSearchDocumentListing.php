@@ -25,7 +25,7 @@ use Zend_Db_Expr;
 
 class TempTransactionSearchDocumentListing extends AbstractDataProvider
 {
-    use OrderAddressNameFilter;
+    use OrderNameFilter;
 
     public function __construct(
         $name,
@@ -153,6 +153,8 @@ class TempTransactionSearchDocumentListing extends AbstractDataProvider
             $item['transaction_payer_name'] = $payerName;
             $item['payment_method'] = $order->getPayment()->getMethodInstance()->getTitle();
             $item['comment'] = $tempTransaction->getComment();
+            // Only invoices have the flag: a credit memo shows as not paid, as the filter treats it
+            $item['is_banksynced'] ??= 0;
         }
 
         return $data;
@@ -192,7 +194,7 @@ class TempTransactionSearchDocumentListing extends AbstractDataProvider
 
         if ($field === 'customer_name') {
             $this->collection->getSelect()
-                ->where('EXISTS (?)', $this->getMatchingAddresses($filter, 'main_table.order_id'));
+                ->where('EXISTS (?)', $this->getMatchingOrderNames($filter, 'main_table.order_id'));
             return;
         }
 
