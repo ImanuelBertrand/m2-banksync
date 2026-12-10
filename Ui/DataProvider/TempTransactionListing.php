@@ -23,6 +23,8 @@ use Zend_Db_Expr;
 
 class TempTransactionListing extends AbstractDataProvider
 {
+    use OrderAddressNameFilter;
+
     public function __construct(
         $name,
         $primaryFieldName,
@@ -204,8 +206,31 @@ class TempTransactionListing extends AbstractDataProvider
         $this->collection->addFilterToMap('document_count', new Zend_Db_Expr('COALESCE(dc.document_count, 0)'));
     }
 
+    /**
+     * Transactions with a candidate document whose order has an address of that name. A positive amount
+     * pays an invoice, any other refunds a credit memo, as in TempTransaction::getDocumentType().
+     */
+    protected function addDocumentNameFilter(Filter $filter): void
+    {
+        $connection = $this->collection->getConnection();
+        $exists = [];
+        foreach (['sales_invoice' => 'main_table.amount > 0', 'sales_creditmemo' => 'main_table.amount <= 0'] as $table => $type) {
+            $candidates = $connection->select()
+                ->from(['c' => $this->collection->getTable('banksync_temptransaction_confidence')], [new Zend_Db_Expr('1')])
+                ->join(['d' => $this->collection->getTable($table)], 'd.entity_id = c.document_id', [])
+                ->where('c.temp_transaction_id = main_table.entity_id')
+                ->where('EXISTS (?)', $this->getMatchingAddresses($filter, 'd.order_id'));
+            $exists[] = $type . ' AND EXISTS (' . $candidates . ')';
+        }
+        $this->collection->getSelect()->where('(' . implode(') OR (', $exists) . ')');
+    }
+
     public function addFilter(Filter $filter)
     {
+        if ($filter->getField() === 'document_name') {
+            $this->addDocumentNameFilter($filter);
+            return;
+        }
         if ($filter->getField() === 'document_count') {
             $this->joinDocumentCount();
         }

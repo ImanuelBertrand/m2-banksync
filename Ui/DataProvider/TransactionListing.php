@@ -18,6 +18,8 @@ use Zend_Db_Expr;
 
 class TransactionListing extends AbstractDataProvider
 {
+    use OrderAddressNameFilter;
+
     public function __construct(
         $name,
         $primaryFieldName,
@@ -173,23 +175,10 @@ class TransactionListing extends AbstractDataProvider
             );
     }
 
-    /**
-     * An order has several addresses: matching them through EXISTS keeps one row per transaction
-     */
     protected function addDocumentNameFilter(Filter $filter): void
     {
         $this->joinDocuments();
-        $connection = $this->collection->getConnection();
-        $condition = [($filter->getConditionType() ?: 'eq') => $filter->getValue()];
-        $addresses = $connection->select()
-            ->from(['a' => $this->collection->getTable('sales_order_address')], [new Zend_Db_Expr('1')])
-            ->where('a.parent_id = o.entity_id')
-            ->where(implode(' OR ', [
-                $connection->prepareSqlCondition('a.firstname', $condition),
-                $connection->prepareSqlCondition('a.lastname', $condition),
-                $connection->prepareSqlCondition('a.company', $condition),
-            ]));
-        $this->collection->getSelect()->where('EXISTS (?)', $addresses);
+        $this->collection->getSelect()->where('EXISTS (?)', $this->getMatchingAddresses($filter, 'o.entity_id'));
     }
 
     /**

@@ -163,6 +163,7 @@
         </column>
         <column name="payment_method" sortOrder="110">
             <settings>
+                <sortable>false</sortable>
                 <label translate="true">Payment Method</label>
                 <bodyTmpl>ui/grid/cells/html</bodyTmpl>
             </settings>

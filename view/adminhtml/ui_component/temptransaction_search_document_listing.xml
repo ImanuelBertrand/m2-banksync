@@ -60,7 +60,7 @@
         </column>
         <column name="created_at" sortOrder="30">
             <settings>
-                <filter>date_range</filter>
+                <filter>dateRange</filter>
                 <label translate="true">Document Date</label>
             </settings>
         </column>
@@ -132,7 +132,6 @@
         </column>
         <column name="comment" sortOrder="135">
             <settings>
-                <filter>text</filter>
                 <label translate="true">Comment</label>
             </settings>
         </column>

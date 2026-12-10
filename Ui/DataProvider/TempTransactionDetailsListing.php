@@ -10,6 +10,7 @@ use Ibertrand\BankSync\Model\TempTransactionRepository;
 use Magento\Customer\Model\CustomerFactory;
 use Magento\Customer\Model\ResourceModel\Customer as CustomerResource;
 use Magento\Customer\Model\ResourceModel\Customer\CollectionFactory as CustomerCollectionFactory;
+use Magento\Framework\Api\Filter;
 use Magento\Framework\App\Request\Http;
 use Magento\Framework\Exception\LocalizedException;
 use Magento\Framework\Exception\NoSuchEntityException;
@@ -113,6 +114,20 @@ class TempTransactionDetailsListing extends TempTransactionSearchDocumentListing
         }
 
         return $data;
+    }
+
+    /**
+     * The confidence column shows the confidence of the match joined as t_mc
+     *
+     * @param Filter $filter
+     * @return void
+     */
+    public function addFilter(Filter $filter)
+    {
+        if ($filter->getField() === 'match_confidence_text') {
+            $filter->setField('t_mc.confidence');
+        }
+        parent::addFilter($filter);
     }
 
     public function addOrder($field, $direction)

@@ -52,7 +52,6 @@
         </selectionsColumn>
         <column name="transaction_date" sortOrder="20">
             <settings>
-                <filter>text</filter>
                 <label translate="true">Transaction Date</label>
                 <sortable>false</sortable>
             </settings>
@@ -64,7 +63,6 @@
         </column>
         <column name="transaction_payer_name" sortOrder="40">
             <settings>
-                <filter>text</filter>
                 <label translate="true">Payer Name</label>
                 <sortable>false</sortable>
                 <bodyTmpl>ui/grid/cells/html</bodyTmpl>
@@ -81,7 +79,6 @@
         <column name="transaction_purpose" sortOrder="60">
             <settings>
                 <bodyTmpl>ui/grid/cells/html</bodyTmpl>
-                <filter>text</filter>
                 <label translate="true">Purpose</label>
                 <sortable>false</sortable>
             </settings>
@@ -111,7 +108,6 @@
         </column>
         <column name="transaction_amount" sortOrder="100">
             <settings>
-                <filter>textRange</filter>
                 <label translate="true">Paid amount</label>
                 <sortable>false</sortable>
                 <bodyTmpl>ui/grid/cells/html</bodyTmpl>
@@ -134,7 +130,6 @@
         </column>
         <column name="comment" sortOrder="130">
             <settings>
-                <filter>text</filter>
                 <label translate="true">Comment</label>
                 <sortable>false</sortable>
             </settings>
