@@ -19,6 +19,7 @@ use Magento\Framework\UrlInterface;
 use Magento\Sales\Model\Order\CreditmemoRepository;
 use Magento\Sales\Model\Order\InvoiceRepository;
 use Magento\Ui\DataProvider\AbstractDataProvider;
+use Zend_Db_Expr;
 
 class TempTransactionListing extends AbstractDataProvider
 {
@@ -175,36 +176,38 @@ class TempTransactionListing extends AbstractDataProvider
         return $data;
     }
 
+    protected bool $documentCountJoined = false;
+
+    /**
+     * Joins each transaction's number of candidate documents as a column. A transaction without any has
+     * no confidence rows at all, so it can only be found by "0" through this LEFT JOIN and its COALESCE.
+     */
+    protected function joinDocumentCount(): void
+    {
+        if ($this->documentCountJoined) {
+            return;
+        }
+        $this->documentCountJoined = true;
+
+        $counts = $this->collection->getConnection()->select()
+            ->from(
+                $this->collection->getTable('banksync_temptransaction_confidence'),
+                ['temp_transaction_id', 'document_count' => new Zend_Db_Expr('COUNT(*)')],
+            )
+            ->group('temp_transaction_id');
+
+        $this->collection->getSelect()->joinLeft(
+            ['dc' => $counts],
+            'dc.temp_transaction_id = main_table.entity_id',
+            [],
+        );
+        $this->collection->addFilterToMap('document_count', new Zend_Db_Expr('COALESCE(dc.document_count, 0)'));
+    }
+
     public function addFilter(Filter $filter)
     {
-        if ($filter->getField() == 'document_count') {
-            $confidenceCollection = $this->matchConfidenceCollectionFactory->create();
-            $confidenceCollection->getSelect()->group('temp_transaction_id');
-            $confidenceCollection->getSelect()->columns(['count' => 'COUNT(*)']);
-            switch ($filter->getConditionType()) {
-                case 'eq':
-                    $confidenceCollection->getSelect()->having('count = ?', $filter->getValue());
-                    break;
-                case 'neq':
-                    $confidenceCollection->getSelect()->having('count != ?', $filter->getValue());
-                    break;
-                case 'gt':
-                    $confidenceCollection->getSelect()->having('count > ?', $filter->getValue());
-                    break;
-                case 'gteq':
-                    $confidenceCollection->getSelect()->having('count >= ?', $filter->getValue());
-                    break;
-                case 'lt':
-                    $confidenceCollection->getSelect()->having('count < ?', $filter->getValue());
-                    break;
-                case 'lteq':
-                    $confidenceCollection->getSelect()->having('count <= ?', $filter->getValue());
-                    break;
-            }
-            $ids = $confidenceCollection->getColumnValues('temp_transaction_id');
-            $filter->setField('entity_id')
-                ->setConditionType('in')
-                ->setValue(implode(',', $ids));
+        if ($filter->getField() === 'document_count') {
+            $this->joinDocumentCount();
         }
         parent::addFilter($filter);
     }

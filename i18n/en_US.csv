@@ -134,7 +134,8 @@ Regular expression to extract the order number from the purpose,Regular expressi
 Regular expressions.{{value}} will be replaced with the actual increment_id.,Regular expressions.{{value}} will be replaced with the actual increment_id.
 Reminder 1,Reminder 1
 Reminder 2,Reminder 2
-Remove dunning block' 'Dunning block,Remove dunning block' 'Dunning block
+Dunning block,Dunning block
+Remove dunning block,Remove dunning block
 Save,Save
 Select document,Select document
 Send Mail,Send Mail

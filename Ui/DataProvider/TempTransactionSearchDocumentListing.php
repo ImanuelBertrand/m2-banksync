@@ -6,7 +6,6 @@ use Ibertrand\BankSync\Helper\Display;
 use Ibertrand\BankSync\Helper\Matching;
 use Ibertrand\BankSync\Model\TempTransaction;
 use Ibertrand\BankSync\Model\TempTransactionRepository;
-use Magento\Customer\Model\Customer;
 use Magento\Customer\Model\CustomerFactory;
 use Magento\Customer\Model\ResourceModel\Customer as CustomerResource;
 use Magento\Customer\Model\ResourceModel\Customer\CollectionFactory as CustomerCollectionFactory;
@@ -16,13 +15,13 @@ use Magento\Framework\Exception\LocalizedException;
 use Magento\Framework\Exception\NoSuchEntityException;
 use Magento\Framework\Pricing\Helper\Data as PriceHelper;
 use Magento\Framework\UrlInterface;
-use Magento\Sales\Model\Order;
 use Magento\Sales\Model\Order\Creditmemo;
 use Magento\Sales\Model\Order\Invoice;
 use Magento\Sales\Model\ResourceModel\Order\CollectionFactory as OrderCollectionFactory;
 use Magento\Sales\Model\ResourceModel\Order\Creditmemo\CollectionFactory as CreditmemoCollectionFactory;
 use Magento\Sales\Model\ResourceModel\Order\Invoice\CollectionFactory as InvoiceCollectionFactory;
 use Magento\Ui\DataProvider\AbstractDataProvider;
+use Zend_Db_Expr;
 
 class TempTransactionSearchDocumentListing extends AbstractDataProvider
 {
@@ -158,39 +157,68 @@ class TempTransactionSearchDocumentListing extends AbstractDataProvider
     }
 
     /**
+     * Filters on the document's order and the order's customer: columns of joined tables, so a partial
+     * number finds every match, not only the first order or customer a pre-query happened to return.
+     */
+    protected const ORDER_FIELDS = [
+        'order_increment_id' => 'o.increment_id',
+        'customer_increment_id' => 'cust.increment_id',
+    ];
+
+    protected bool $ordersJoined = false;
+
+    protected function joinOrders(): void
+    {
+        if ($this->ordersJoined) {
+            return;
+        }
+        $this->ordersJoined = true;
+
+        $this->collection->getSelect()
+            ->joinLeft(['o' => $this->collection->getTable('sales_order')], 'o.entity_id = main_table.order_id', [])
+            ->joinLeft(['cust' => $this->collection->getTable('customer_entity')], 'cust.entity_id = o.customer_id', []);
+    }
+
+    /**
      * @param Filter $filter
      *
      * @return void
      */
     public function addFilter(Filter $filter)
     {
-        if ($filter->getField() === 'order_increment_id') {
-            /** @var Order $order */
+        $field = $filter->getField();
 
-            $order = $this->orderCollectionFactory->create()
-                ->addFieldToFilter('increment_id', [$filter->getConditionType() => $filter->getValue()])
-                ->getFirstItem();
-
-            $filter->setField('order_id')
-                ->setValue($order->getId());
-        }
-
-        if ($filter->getField() === 'customer_increment_id') {
-            /** @var Customer $customer */
-
-            $customer = $this->customerCollectionFactory->create()
-                ->addFieldToFilter('increment_id', [$filter->getConditionType() => $filter->getValue()])
-                ->getFirstItem();
-
-            $orderIds = $this->orderCollectionFactory->create()
-                ->addFieldToFilter('customer_id', $customer->getId())
-                ->getAllIds();
-
-            $filter->setField('order_id')
-                ->setConditionType('in')
-                ->setValue(implode(',', $orderIds));
+        if (isset(static::ORDER_FIELDS[$field])) {
+            $this->joinOrders();
+            $this->collection->addFilterToMap($field, new Zend_Db_Expr(static::ORDER_FIELDS[$field]));
+        } elseif ($this->isMainTableColumn($field)) {
+            // sales_order shares column names with the document (increment_id, grand_total, created_at)
+            $filter->setField('main_table.' . $field);
         }
 
         parent::addFilter($filter);
+    }
+
+    /**
+     * Sort fields are not mapped like filter fields, so they need the table name too, once a filter has
+     * joined the order and customer tables.
+     *
+     * @param string $field
+     * @param string $direction
+     * @return void
+     */
+    public function addOrder($field, $direction)
+    {
+        if ($this->isMainTableColumn((string) $field)) {
+            $field = 'main_table.' . $field;
+        }
+        parent::addOrder($field, $direction);
+    }
+
+    protected function isMainTableColumn(string $field): bool
+    {
+        $columns = $this->collection->getConnection()->describeTable($this->collection->getMainTable());
+
+        return isset($columns[$field]);
     }
 }

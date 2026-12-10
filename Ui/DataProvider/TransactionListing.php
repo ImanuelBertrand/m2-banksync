@@ -3,24 +3,18 @@
 namespace Ibertrand\BankSync\Ui\DataProvider;
 
 use Exception;
-use Ibertrand\BankSync\Helper\Config;
 use Ibertrand\BankSync\Helper\Display;
 use Ibertrand\BankSync\Logger\Logger;
 use Ibertrand\BankSync\Model\ResourceModel\Transaction\CollectionFactory;
-use Magento\Customer\Model\Customer;
 use Magento\Customer\Model\CustomerFactory;
 use Magento\Customer\Model\ResourceModel\Customer as CustomerResource;
-use Magento\Customer\Model\ResourceModel\Customer\CollectionFactory as CustomerCollectionFactory;
 use Magento\Framework\Api\Filter;
 use Magento\Framework\App\ResourceConnection;
 use Magento\Framework\UrlInterface;
 use Magento\Sales\Model\Order\CreditmemoRepository;
 use Magento\Sales\Model\Order\InvoiceRepository;
-use Magento\Sales\Model\ResourceModel\Order\Address\CollectionFactory as OrderAddressCollectionFactory;
-use Magento\Sales\Model\ResourceModel\Order\CollectionFactory as OrderCollectionFactory;
-use Magento\Sales\Model\ResourceModel\Order\Creditmemo\CollectionFactory as CreditmemoCollectionFactory;
-use Magento\Sales\Model\ResourceModel\Order\Invoice\CollectionFactory as InvoiceCollectionFactory;
 use Magento\Ui\DataProvider\AbstractDataProvider;
+use Zend_Db_Expr;
 
 class TransactionListing extends AbstractDataProvider
 {
@@ -29,16 +23,10 @@ class TransactionListing extends AbstractDataProvider
         $primaryFieldName,
         $requestFieldName,
         CollectionFactory $collectionFactory,
-        protected readonly Config $config,
         protected readonly Display $display,
         protected readonly UrlInterface $urlBuilder,
         protected readonly InvoiceRepository $invoiceRepository,
         protected readonly CreditmemoRepository $creditmemoRepository,
-        protected readonly InvoiceCollectionFactory $invoiceCollectionFactory,
-        protected readonly CreditmemoCollectionFactory $creditmemoCollectionFactory,
-        protected readonly OrderCollectionFactory $orderCollectionFactory,
-        protected readonly CustomerCollectionFactory $customerCollectionFactory,
-        protected readonly OrderAddressCollectionFactory $orderAddressCollectionFactory,
         protected readonly CustomerFactory $customerFactory,
         protected readonly CustomerResource $customerResource,
         protected readonly Logger $logger,
@@ -140,24 +128,68 @@ class TransactionListing extends AbstractDataProvider
     }
 
     /**
-     * @param Filter $filter
-     * @param int[] $orderIds
+     * Filters on the transaction's document, its order and the order's customer. Each is a column of a
+     * joined table, so it is filtered in SQL like any other column rather than through a pre-fetched
+     * list of document IDs, which could not tell an invoice from a credit memo with the same ID.
      */
-    protected function setFilterByOrderIds(Filter $filter, array $orderIds): void
+    protected const DOCUMENT_FIELDS = [
+        'document' => 'COALESCE(inv.increment_id, cm.increment_id)',
+        'order_increment_id' => 'o.increment_id',
+        'customer_increment_id' => 'cust.increment_id',
+    ];
+
+    protected bool $documentsJoined = false;
+
+    /**
+     * Joins each transaction's invoice or credit memo, its order and the order's customer
+     */
+    protected function joinDocuments(): void
     {
-        $creditMemoIds = $this->config->isSupportCreditmemos()
-            ? $this->creditmemoCollectionFactory->create()
-                ->addFieldToFilter('order_id', ['in' => $orderIds])
-                ->getAllIds()
-            : [];
+        if ($this->documentsJoined) {
+            return;
+        }
+        $this->documentsJoined = true;
 
-        $invoiceIds = $this->invoiceCollectionFactory->create()
-            ->addFieldToFilter('order_id', ['in' => $orderIds])
-            ->getAllIds();
+        $this->collection->getSelect()
+            ->joinLeft(
+                ['inv' => $this->collection->getTable('sales_invoice')],
+                "main_table.document_type = 'invoice' AND inv.entity_id = main_table.document_id",
+                [],
+            )
+            ->joinLeft(
+                ['cm' => $this->collection->getTable('sales_creditmemo')],
+                "main_table.document_type = 'creditmemo' AND cm.entity_id = main_table.document_id",
+                [],
+            )
+            ->joinLeft(
+                ['o' => $this->collection->getTable('sales_order')],
+                'o.entity_id = COALESCE(inv.order_id, cm.order_id)',
+                [],
+            )
+            ->joinLeft(
+                ['cust' => $this->collection->getTable('customer_entity')],
+                'cust.entity_id = o.customer_id',
+                [],
+            );
+    }
 
-        $filter->setField('document_id')
-            ->setConditionType('in')
-            ->setValue(implode(',', array_merge($creditMemoIds, $invoiceIds)));
+    /**
+     * An order has several addresses: matching them through EXISTS keeps one row per transaction
+     */
+    protected function addDocumentNameFilter(Filter $filter): void
+    {
+        $this->joinDocuments();
+        $connection = $this->collection->getConnection();
+        $condition = [($filter->getConditionType() ?: 'eq') => $filter->getValue()];
+        $addresses = $connection->select()
+            ->from(['a' => $this->collection->getTable('sales_order_address')], [new Zend_Db_Expr('1')])
+            ->where('a.parent_id = o.entity_id')
+            ->where(implode(' OR ', [
+                $connection->prepareSqlCondition('a.firstname', $condition),
+                $connection->prepareSqlCondition('a.lastname', $condition),
+                $connection->prepareSqlCondition('a.company', $condition),
+            ]));
+        $this->collection->getSelect()->where('EXISTS (?)', $addresses);
     }
 
     /**
@@ -167,58 +199,44 @@ class TransactionListing extends AbstractDataProvider
      */
     public function addFilter(Filter $filter)
     {
-        if ($filter->getField() === 'order_increment_id') {
-            $orderIds = $this->orderCollectionFactory->create()
-                ->addFieldToFilter('increment_id', [$filter->getConditionType() => $filter->getValue()])
-                ->getAllIds();
+        $field = $filter->getField();
 
-            $this->setFilterByOrderIds($filter, $orderIds);
+        if ($field === 'document_name') {
+            $this->addDocumentNameFilter($filter);
+            return;
         }
 
-        if ($filter->getField() === 'document') {
-            $creditMemoIds = $this->config->isSupportCreditmemos()
-                ? $this->creditmemoCollectionFactory->create()
-                    ->addFieldToFilter('increment_id', [$filter->getConditionType() => $filter->getValue()])
-                    ->getAllIds()
-                : [];
-
-            $invoiceIds = $this->invoiceCollectionFactory->create()
-                ->addFieldToFilter('increment_id', [$filter->getConditionType() => $filter->getValue()])
-                ->getAllIds();
-
-            $filter->setField('document_id')
-                ->setConditionType('in')
-                ->setValue(implode(',', array_merge($creditMemoIds, $invoiceIds)));
-        }
-
-        if ($filter->getField() === 'customer_increment_id') {
-            /** @var Customer $customer */
-
-            $customer = $this->customerCollectionFactory->create()
-                ->addFieldToFilter('increment_id', [$filter->getConditionType() => $filter->getValue()])
-                ->getFirstItem();
-
-            $orderIds = $this->orderCollectionFactory->create()
-                ->addFieldToFilter('customer_id', $customer->getId())
-                ->getAllIds();
-
-            $this->setFilterByOrderIds($filter, $orderIds);
-        }
-
-        if ($filter->getField() == 'document_name') {
-            $orderIds = $this->orderAddressCollectionFactory->create()
-                ->addFieldToFilter(
-                    ['firstname', 'lastname', 'company'],
-                    [
-                        [$filter->getConditionType() => $filter->getValue()],
-                        [$filter->getConditionType() => $filter->getValue()],
-                        [$filter->getConditionType() => $filter->getValue()],
-                    ],
-                )
-                ->getColumnValues('parent_id');
-            $this->setFilterByOrderIds($filter, $orderIds);
+        if (isset(static::DOCUMENT_FIELDS[$field])) {
+            $this->joinDocuments();
+            $this->collection->addFilterToMap($field, new Zend_Db_Expr(static::DOCUMENT_FIELDS[$field]));
+        } elseif ($this->isMainTableColumn($field)) {
+            // The joined sales tables share column names with this one (entity_id, status, created_at)
+            $filter->setField('main_table.' . $field);
         }
 
         parent::addFilter($filter);
+    }
+
+    /**
+     * Sort fields are not mapped like filter fields, so they need the table name too, once a filter has
+     * joined the sales tables.
+     *
+     * @param string $field
+     * @param string $direction
+     * @return void
+     */
+    public function addOrder($field, $direction)
+    {
+        if ($this->isMainTableColumn((string) $field)) {
+            $field = 'main_table.' . $field;
+        }
+        parent::addOrder($field, $direction);
+    }
+
+    protected function isMainTableColumn(string $field): bool
+    {
+        $columns = $this->collection->getConnection()->describeTable($this->collection->getMainTable());
+
+        return isset($columns[$field]);
     }
 }
