@@ -22,7 +22,7 @@
         ]
     },
     "require-dev": {
-        "rector/rector": "^2.9.5",
+        "rector/rector": "^2.9.6",
         "friendsofphp/php-cs-fixer": "^3.95.33",
         "magento/framework": "^103.0.9",
         "magento/module-sales": "^103.0.9",
