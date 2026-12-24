@@ -25,7 +25,7 @@ jobs:
 
       # The lock file is resolved for config.platform.php (8.4.1), which PHPUnit 13 requires.
       - name: Setup PHP
-        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
         with:
           php-version: ${{ matrix.php }}
           # The ext-* the locked Magento packages require that are not always compiled in.
