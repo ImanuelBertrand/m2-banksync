@@ -123,7 +123,7 @@ class Csv extends CoreCsv
                 }
                 try {
                     $result[] = array_combine($header, $row);
-                } catch (ValueError) {
+                } catch (ValueError $e) {
                     $this->logger->notice('Header: ' . var_export($header, true));
                     $this->logger->notice('Row: ' . var_export($row, true));
                     $this->logger->error(
@@ -132,7 +132,10 @@ class Csv extends CoreCsv
                     );
 
                     if (!$this->ignoreInvalidLines) {
-                        throw new Exception('Invalid line in CSV file (different number of cells compared to header)');
+                        throw new Exception(
+                            'Invalid line in CSV file (different number of cells compared to header)',
+                            previous: $e,
+                        );
                     }
                     continue;
                 }
